@@ -643,6 +643,22 @@ input, select { font: inherit; }
   margin-left: 8px;
   white-space: nowrap;
 }
+/* Live-sync status pill (WebSocket feed) on the market page. */
+.live-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--card);
+}
+.live-sync-badge.live { color: var(--green); border-color: #1f5c38; background: #132c22; }
+.live-sync-row { display: flex; justify-content: flex-end; margin: 0 0 8px; }
 .match-score-line {
   color: var(--text);
   font-weight: 700;

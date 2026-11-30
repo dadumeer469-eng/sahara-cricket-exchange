@@ -1,8 +1,10 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ApiError, fetchBook, fetchEvent, fetchScrapedRates, formatLeagueName, formatScore, placeOffer } from '../api'
 import type { CricketEvent, ExchangeBook } from '../api'
 import { useAuth } from '../auth'
+import { useLiveRates } from '../hooks/useLiveRates'
+import { LiveSyncBadge } from '../components/LiveSyncBadge'
 import { NoticeBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings } from '../components/Layout'
 import { MarketSkeleton } from '../components/loading-skeletons'
 import { isFreshSnapshot, modelFancyToDisplay, pickScrapedSnapshot } from '../scraped'
@@ -37,6 +39,14 @@ export function Market() {
   const siteSettings = useSiteSettings()
   const maintenanceMode = siteSettings?.maintenanceMode === true
 
+  // Live push (WebSocket): snapshots arrive in ~1s instead of waiting
+  // for the 30s poll. The poll below stays as the fallback — if the
+  // socket never connects, this page keeps working exactly as before.
+  const { status: liveStatus, snapshots: liveSnapshots } = useLiveRates()
+  // Newest receivedAt applied from either source, so a re-delivered
+  // snapshot never overwrites a newer one.
+  const lastWsReceivedAt = useRef<string>('')
+
   const load = useCallback(async () => {
     if (!eventId) return
     try {
@@ -51,7 +61,9 @@ export function Market() {
       // Scraped data only ever describes a live match — never apply it to an
       // upcoming/finished event that happens to share the same team names.
       const live = ev.live || ev.status === 'live'
-      setScraped(live ? pickScrapedSnapshot(snaps, ev.home, ev.away) : null)
+      const picked = live ? pickScrapedSnapshot(snaps, ev.home, ev.away) : null
+      setScraped(picked)
+      if (picked) lastWsReceivedAt.current = picked.receivedAt
       setError(null)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not load this market.')
@@ -61,6 +73,24 @@ export function Market() {
   }, [eventId])
 
   useAutoRefresh(load)
+
+  // Apply pushed snapshots for this event as soon as they arrive. Only
+  // newer ones are applied, and only while the event is live (same rule
+  // as the poll path). ageSec is recomputed from receivedAt because the
+  // server stamps it at broadcast time — a snapshot that arrived a while
+  // ago must be judged by its true age, not its frozen broadcast age.
+  useEffect(() => {
+    if (!event || !(event.live || event.status === 'live')) return
+    const freshAged = liveSnapshots.map((s) => ({
+      ...s,
+      ageSec: Math.max(0, Math.floor((Date.now() - new Date(s.receivedAt).getTime()) / 1000)),
+    }))
+    const snap = pickScrapedSnapshot(freshAged, event.home, event.away)
+    if (snap && snap.receivedAt > lastWsReceivedAt.current) {
+      lastWsReceivedAt.current = snap.receivedAt
+      setScraped(snap)
+    }
+  }, [liveSnapshots, event])
 
   const openSlip = (s: SlipRequest) => {
     setSlip(s)
@@ -200,20 +230,27 @@ export function Market() {
       )}
 
       {sData ? (
-        <ScrapedMarketView
-          data={sData}
-          home={event.home}
-          away={event.away}
-          league={event.league}
-          venue={event.venue}
-          matchFormat={event.matchFormat}
-          statusText={event.statusText}
-          sport="cricket"
-          crexScoreText={formatScore(event.score) || null}
-          marketOpen={event.status !== 'finished'}
-          maintenanceMode={maintenanceMode}
-          onOpenSlip={openSlip}
-        />
+        <div>
+          {isLive && (
+            <div className="live-sync-row">
+              <LiveSyncBadge status={liveStatus} />
+            </div>
+          )}
+          <ScrapedMarketView
+            data={sData}
+            home={event.home}
+            away={event.away}
+            league={event.league}
+            venue={event.venue}
+            matchFormat={event.matchFormat}
+            statusText={event.statusText}
+            sport="cricket"
+            crexScoreText={formatScore(event.score) || null}
+            marketOpen={event.status !== 'finished'}
+            maintenanceMode={maintenanceMode}
+            onOpenSlip={openSlip}
+          />
+        </div>
       ) : (
         <div>
           <div className="market-head">
@@ -229,6 +266,11 @@ export function Market() {
             {formatScore(event.score) && (
               <div className="meta" style={{ marginTop: 4, color: 'var(--text)', fontWeight: 700 }}>
                 {formatScore(event.score)}
+              </div>
+            )}
+            {isLive && (
+              <div style={{ marginTop: 8 }}>
+                <LiveSyncBadge status={liveStatus} />
               </div>
             )}
           </div>

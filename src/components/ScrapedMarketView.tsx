@@ -183,11 +183,27 @@ export function ScrapedMarketView({
     const off = row.suspended || row.ballRunning
     const noPrice = price === null
     if (opts.bookmaker) {
-      // Bookmaker prices are display-only: there is no validated bookmaker
-      // offer path (POST /bets takes unvalidated model odds — backend B-1),
-      // so these cells never open a slip.
+      // Bookmaker prices are DISPLAY-ONLY for betting (no validated
+      // bookmaker offer path exists — the backend validates offers against
+      // Match Odds only), but the cells are NOT dead: a priced,
+      // non-suspended row is tappable and opens the slip, which states
+      // plainly that bookmaker betting is not available yet instead of
+      // sending a doomed request. A priced row must never look greyed-out.
       return (
-        <button type="button" className={`odds-cell static${side === 'lay' ? ' lay' : ''}`} disabled>
+        <button
+          type="button"
+          className={`odds-cell${side === 'lay' ? ' lay' : ''}`}
+          aria-label={`Bookmaker ${row.team} ${side === 'back' ? 'Back' : 'Lay'} ${price ?? ''}`}
+          onClick={() =>
+            price !== null &&
+            onOpenSlip({
+              marketName: 'Bookmaker',
+              selection: row.team,
+              side,
+              odds: price,
+            })
+          }
+        >
           <span className="price">{stale || noPrice ? '—' : price}</span>
         </button>
       )
@@ -447,7 +463,7 @@ export function ScrapedMarketView({
             )}
             {sFancy.some((m) => isOverlayRowName(m.name)) && (
               <p className="fancy-names-note">
-                Row names unavailable from the live feed — rows are listed in feed order.
+                Row names unavailable from the live feed.
               </p>
             )}
             {fancyShown.map((m) => (

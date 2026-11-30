@@ -143,10 +143,13 @@ export function BetSlipSheet({
           <>
             <span className={`slip-side ${slip.side}`}>{sideLabel(slip.side)}</span>
             <SheetHeader className="gap-1 p-0">
-              <SheetTitle className="text-[17px] font-extrabold">{slip.displayName ?? slip.selection}</SheetTitle>
+              <SheetTitle className="text-[17px] font-extrabold">
+                {slip.marketName === 'Fancy' && !slip.displayName
+                  ? 'Fancy market'
+                  : slip.displayName ?? slip.selection}
+              </SheetTitle>
               <SheetDescription className="slip-sub">
                 {slip.marketName}
-                {isFancy && slip.rowIndex !== undefined ? ` · Row ${slip.rowIndex + 1}` : ''}
                 {' · '}
                 {eventLabel} · Odds {slip.odds}
               </SheetDescription>

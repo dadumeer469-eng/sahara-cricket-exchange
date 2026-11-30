@@ -279,25 +279,28 @@ export function scrapedFancyRows(data: ScrapedData | null | undefined): FancyDis
 
 /**
  * True when a fancy row's scraped "name" is not a market name at all but
- * the reference site's "Ball Running" overlay text, mis-parsed as the row
- * name by the scraper (live NZ vs India snapshot: all 9 rows are named
- * exactly this, while carrying distinct live No/Yes prices). Such a name
- * must never be presented as the market's name.
+ * the reference site's overlay/state text, mis-parsed as the row name by
+ * the scraper (live NZ vs India snapshot: all 9 rows are named exactly
+ * "Ball Running", while carrying distinct live No/Yes prices). Such a name
+ * must never be presented as the market's name — and must never be replaced
+ * by an invented one either (the owner rejected positional "Fancy 1..9"
+ * labels). Real names appear verbatim the moment the parser is fixed.
  */
 export function isOverlayRowName(name: string): boolean {
-  return (name || '').trim().toLowerCase() === 'ball running'
+  const n = (name || '').trim().toLowerCase()
+  return n === 'ball running' || n === 'suspend' || n === 'suspended'
 }
 
 /**
- * Honest display label for a fancy row. Rows with a real scraped name show
- * it verbatim; rows whose name is the "Ball Running" overlay token show
- * their feed position ("Fancy 1", "Fancy 2", …) — a positional label, never
- * a guessed market name. The raw name is still what the offer payload sends
- * (the backend validates by name), so display label and payload selection
- * are deliberately different for these rows.
+ * Honest display label for a fancy row: the scraped name VERBATIM when it
+ * is a real market name; EMPTY when the name is overlay text (no fake name
+ * line — the row shows its real No/Yes prices with a blank name cell).
+ * The raw name is still what the offer payload sends (the backend
+ * validates by name), so display label and payload selection are
+ * deliberately different for these rows.
  */
 export function fancyDisplayName(row: FancyDisplayRow): string {
-  return isOverlayRowName(row.name) ? `Fancy ${row.index + 1}` : row.name
+  return isOverlayRowName(row.name) ? '' : row.name
 }
 
 export type FancyFilterTab = 'All' | 'Fancy' | 'Ball by Ball' | 'Khadda' | 'Lottery' | 'Odd-Even'

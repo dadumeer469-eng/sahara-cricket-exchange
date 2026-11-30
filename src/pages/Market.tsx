@@ -28,7 +28,7 @@ import { useLiveRates } from '../hooks/useLiveRates'
 import { LiveSyncBadge } from '../components/LiveSyncBadge'
 import { NoticeBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings } from '../components/Layout'
 import { MarketSkeleton } from '../components/loading-skeletons'
-import { isFreshSnapshot, pickScrapedSnapshot, scrapedFancyRows, scrapedMatchOdds } from '../scraped'
+import { isFreshSnapshot, pickScrapedSnapshot, scrapedBookmaker, scrapedFancyRows, scrapedMatchOdds } from '../scraped'
 import type { ScrapedSnapshot } from '../scraped'
 import { computeStopgapPositions, findFancyIfWins, findIfWins, parsePositionsResponse } from '../positions'
 import type { PositionGroup } from '../positions'
@@ -210,6 +210,14 @@ export function Market() {
       return
     }
     const sData = scraped.data
+    if (slip.marketName === 'Bookmaker') {
+      // Bookmaker betting is NOT wired: the backend validates offers against
+      // Match Odds only, so a bookmaker offer at a bookmaker price would be
+      // rejected as a mismatch. The slip never sends it — Place is disabled
+      // for bookmaker slips; this guard is the fail-closed backstop.
+      setSlipError('Bookmaker betting is not available yet — these prices are display-only')
+      return
+    }
     if (slip.marketName === 'Fancy') {
       // Resolve the fancy row by ROW INDEX, never by name: the live feed
       // names every row "Ball Running", so a name lookup hits the wrong
@@ -325,12 +333,18 @@ export function Market() {
   // Live price for the open slip's selection/side (price-change re-confirm).
   // Fancy rows resolve by ROW INDEX — never by name (every live fancy row
   // is named "Ball Running"; a name lookup returns the first row's price).
+  // Bookmaker rows resolve against the bookmaker table, never Match Odds
+  // (a bookmaker price validated against Match Odds would always mismatch).
   let currentOdds: number | null = null
   if (slip && sData) {
     if (slip.marketName === 'Fancy') {
       const rows = scrapedFancyRows(sData)
       const row = slip.rowIndex !== undefined ? rows[slip.rowIndex] : undefined
       currentOdds = slip.side === 'yes' ? (row?.yes?.price ?? null) : (row?.no?.price ?? null)
+    } else if (slip.marketName === 'Bookmaker') {
+      const sel = scrapedBookmaker(sData)?.selections.find((s) => s.team === slip.selection)
+      currentOdds =
+        slip.side === 'back' ? (sel?.back?.price ?? null) : (sel?.lay?.price ?? null)
     } else {
       const sel = scrapedMatchOdds(sData)?.selections.find((s) => s.team === slip.selection)
       currentOdds =
@@ -407,7 +421,12 @@ export function Market() {
         slipDone={slipDone}
         user={user}
         liveRatesAvailable={liveRatesAvailable}
-        bettingAvailable={true}
+        bettingAvailable={slip?.marketName !== 'Bookmaker'}
+        bettingUnavailableReason={
+          slip?.marketName === 'Bookmaker'
+            ? 'Bookmaker betting is not available yet — these prices are display-only.'
+            : null
+        }
         maintenanceMode={maintenanceMode}
         eventLabel={`${event.home} vs ${event.away}`}
         existingIfWins={existingIfWins}

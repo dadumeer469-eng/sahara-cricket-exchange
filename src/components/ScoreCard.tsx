@@ -2,16 +2,18 @@
 // screenshot) — CREX DATA ONLY. Every element renders only when Crex
 // provides it; missing elements are omitted, never guessed.
 //
-// Deliberately ABSENT (Crex provides none of these — gap-analysis §14.2):
-//   - flag image / flag circle — rendered ONLY when the backend ships a
-//     real Crex flagUrl on the event; never guessed, never a local mapping
+// Deliberately ABSENT (Crex provides none of these — gap-analysis §14.2,
+// api-contracts.md slice 3):
+//   - flag image / flag circle — DEFINITIVELY UNSOURCABLE (backend slice 3
+//     probed every Crex endpoint + the client JS; the client builds flags
+//     from a CDN pattern — a construction, forbidden). Team code only.
 //   - gold "Ball" label (no Crex field carries that meaning)
-//   - batsmen, bowler, partnership, last wicket, session, overs-left-today
-//   - ball circles / per-ball values / over history / "Overs >" link:
-//     with no per-ball data the over strip is NOT rendered at all (a blank
-//     white strip is worse than no strip — defect 3)
 //   - full-scorecard link (Crex provides no full card)
-// The card re-spaces itself when any element is absent (§6.8).
+// Rendered from `liveDetail` (backend slice 3, SV3) when present:
+//   batsmen (striker first), bowler, per-ball "Over N" circles (latest
+//   over only, verbatim Crex tokens, never merged with scraper data),
+//   session, overs-left-today. The card re-spaces itself when any element
+//   is absent (§6.8).
 import { formatLeagueName } from '../api'
 import type { CricketEvent } from '../api'
 import { crexScoreCard } from '../crexScore'
@@ -44,10 +46,16 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
   }
 
   const teamLabel = card.battingCode ?? card.battingName ?? ''
+  const detail = card.liveDetail
   const metaItems: string[] = []
   if (card.crr !== null) metaItems.push(`CRR: ${card.crr.toFixed(2)}`)
   if (card.dayNumber !== null) metaItems.push(`Day ${card.dayNumber}`)
-  // Session and Overs Left Today are NOT available from Crex — never printed.
+  // Session and Overs Left Today are live Crex detail (slice 3, Test only)
+  // — rendered only when the backend ships them, never derived locally.
+  if (detail?.session !== null && detail?.session !== undefined) {
+    metaItems.push(`Session ${detail.session}`)
+  }
+  if (detail?.oversLeftToday) metaItems.push(`Overs Left Today: ${detail.oversLeftToday}`)
 
   // All innings, both teams (defect 4) — the card used to show only the
   // batting side's innings. Rendered only when the live payload carries
@@ -57,18 +65,6 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
   return (
     <div className="score-card" role="status">
       <div className="sc-row1">
-        {event.flagUrl ? (
-          <img
-            className="sc-flag"
-            src={event.flagUrl}
-            alt={teamLabel}
-            onError={(e) => {
-              // A flag that fails to load is removed, never replaced with
-              // initials or a coloured disc (spec §6.2).
-              ;(e.currentTarget as HTMLImageElement).style.display = 'none'
-            }}
-          />
-        ) : null}
         <div className="sc-teams">
           <div className="sc-teamline">
             <span className="sc-code">{teamLabel}</span>
@@ -94,6 +90,54 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
       )}
 
       {card.needsText && <div className="sc-needs">{card.needsText}</div>}
+
+      {detail && detail.batsmen.length > 0 && (
+        <div className="sc-batsmen">
+          {detail.batsmen.map((b) => (
+            <div key={b.key} className="sc-bat-row">
+              <span className="sc-bat-name">
+                {b.name}
+                {b.onStrike ? ' *' : ''}
+              </span>
+              <span className="sc-bat-fig">
+                {typeof b.runs === 'number' ? `${b.runs}${typeof b.balls === 'number' ? ` (${b.balls})` : ''}` : ''}
+              </span>
+            </div>
+          ))}
+          {detail.bowler && (
+            <div className="sc-bat-row sc-bowler">
+              <span className="sc-bat-name">{detail.bowler.name}</span>
+              <span className="sc-bat-fig">
+                {detail.bowler.wickets}-{detail.bowler.runs} ({detail.bowler.overs} ov)
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {detail && detail.balls.length > 0 && (() => {
+        // Latest over only (balls[] is chronological). Per-ball circles
+        // from the verbatim Crex tokens — exactly the balls bowled, never
+        // padded to 6. No strip at all when there is no per-ball data.
+        const latest = detail.balls[detail.balls.length - 1]
+        const ballClass = (tok: string) => {
+          if (tok === 'W') return 'sc-ball sc-ball-w'
+          if (tok === '4' || tok === '6') return 'sc-ball sc-ball-b'
+          if (tok === 'Wd' || tok === 'Nb') return 'sc-ball sc-ball-x'
+          return 'sc-ball'
+        }
+        return (
+          <div className="sc-over" aria-label={`Over ${latest.over}`}>
+            <span className="sc-over-label">Over {latest.over}</span>
+            {latest.balls.map((tok, i) => (
+              <span key={`${latest.over}-${i}`} className={ballClass(tok)}>
+                {tok}
+              </span>
+            ))}
+            {latest.score && <span className="sc-over-score">{latest.score}</span>}
+          </div>
+        )
+      })()}
 
       {showDetail && (
         <div className="sc-detail">

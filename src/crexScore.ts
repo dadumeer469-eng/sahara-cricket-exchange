@@ -4,17 +4,25 @@
 // traces to a live Crex response for the match, or to pure arithmetic on
 // live Crex fields (CRR, target/equation, day number, over number — see
 // gap §Y.2: derived arithmetic on live data is permitted, invented inputs
-// are not). Fields Crex does not provide — flag image, batsmen, bowler,
-// session, overs-left-today, per-ball values — are NEVER computed here and
-// stay absent from the card.
+// are not). Fields Crex does not provide — flag image, gold "Ball" label —
+// are NEVER computed here and stay absent from the card. Batsmen, bowler,
+// ball-by-ball, session and overs-left-today arrive via `liveDetail`
+// (backend slice 3, SV3) and are passed through verbatim, never derived.
 //
-// The backend will expose these as top-level event fields (B-9: crr,
+// The backend exposes these as top-level event fields (B-9 + slice 3: crr,
 // target/needsRuns, dayNumber, inningsLabel, overNumber, homeShort,
-// awayShort). When present, the backend value wins; otherwise this module
-// derives the same figures from the score payload, so the card works
-// before B-9 lands. The two paths must agree — they are the same maths.
+// awayShort, innings[], liveDetail). When present, the backend value wins;
+// otherwise this module derives the same figures from the score payload,
+// so the card works before a field lands. The two paths must agree — they
+// are the same maths.
 
-import type { CricketEvent, CrexScoreInningsEntry, CrexScoreObject, ScoreInnings } from './api.ts'
+import type {
+  CricketEvent,
+  CrexLiveDetail,
+  CrexScoreInningsEntry,
+  CrexScoreObject,
+  ScoreInnings,
+} from './api.ts'
 import { pktDayDiff } from './pktDate.ts'
 import { ordinal } from './scraped.ts'
 
@@ -47,13 +55,17 @@ export interface CrexScoreCardData {
   needsText: string | null
   /** Current over number (balls bowled / 6 + 1), or null. */
   overNumber: number | null
-  /** Every innings in the match, in order, e.g. "1st Inn: New Zealand
-   * 356/10 (116.3 ov)" — full team names verbatim from Crex, "dec" when
-   * declared. Null when no innings data exists. The card must show ALL
+  /** Every innings in the match, in order, e.g. "NZ 356/10 (116.3) 1st Inn"
+   * — backend `innings[]` (slice 3) when present, else derived from the
+   * score payload. Short code verbatim from the backend when it ships one,
+   * else the full team name; "dec" when declared. The card must show ALL
    * innings, not only the batting side's. */
   allInningsText: string[] | null
   /** Crex status/result text verbatim ("Stumps", "IND won by 6 wkts"). */
   statusText: string | null
+  /** Live detail passthrough (slice 3): batsmen, bowler, ball-by-ball,
+   * session, overs left today. Null when the match is not live. */
+  liveDetail: CrexLiveDetail | null
   state: CrexMatchState
 }
 
@@ -97,6 +109,9 @@ function fmtInningsLine(teamName: string, e: InningsEntry): string {
 }
 
 function shortCodeFor(event: CricketEvent, teamName: string): string | null {
+  // Slice 3: `innings[]` carries the real teamShort per innings.
+  const inn = (event.innings ?? []).find((i) => i.team === teamName)
+  if (inn && inn.teamShort) return inn.teamShort
   if (event.homeShort && teamName === event.home) return event.homeShort
   if (event.awayShort && teamName === event.away) return event.awayShort
   return null
@@ -147,6 +162,7 @@ export function crexScoreCard(event: CricketEvent): CrexScoreCardData | null {
       overNumber: null,
       allInningsText: null,
       statusText,
+      liveDetail: event.liveDetail ?? null,
       state,
     }
   }
@@ -199,31 +215,45 @@ export function crexScoreCard(event: CricketEvent): CrexScoreCardData | null {
       ? `${battingTeam} needs ${needsRuns} runs to win`
       : null
 
-  // ALL innings, in innings order — both teams, every innings. Built from
-  // the live Crex score payload only (team1 = home, team2 = away, ordered
-  // by inningsId). Declared innings are marked "dec".
-  const inningsEntries: Array<{ team: string; e: InningsEntry }> = []
-  for (const [name, inns] of [
-    [event.home, homeInns],
-    [event.away, awayInns],
-  ] as Array<[string, InningsEntry[]]>) {
-    for (const e of inns) inningsEntries.push({ team: name, e })
+  // ALL innings, in innings order — both teams, every innings. Slice 3:
+  // the backend `innings[]` array is authoritative when present (it carries
+  // the real teamShort and the backend's own "1st Inn"/"2nd Inn" label per
+  // team); otherwise derive the same lines from the score payload.
+  // Declared innings are marked "dec".
+  let allInningsText: string[] | null = null
+  if (event.innings && event.innings.length > 0) {
+    allInningsText = event.innings.map((inn) => {
+      const label = inn.teamShort || inn.team
+      const wkts = typeof inn.wickets === 'number' ? `/${inn.wickets}` : ''
+      const overs = inn.overs !== undefined && inn.overs !== '' ? ` (${inn.overs})` : ''
+      const innLabel = inn.label ? ` ${inn.label}` : ''
+      const dec = inn.isDeclared ? ' dec' : ''
+      return `${label} ${inn.runs}${wkts}${overs}${innLabel}${dec}`.trim()
+    })
+  } else {
+    const inningsEntries: Array<{ team: string; e: InningsEntry }> = []
+    for (const [name, inns] of [
+      [event.home, homeInns],
+      [event.away, awayInns],
+    ] as Array<[string, InningsEntry[]]>) {
+      for (const e of inns) inningsEntries.push({ team: name, e })
+    }
+    inningsEntries.sort(
+      (a, b) => (a.e.inningsId ?? 0) - (b.e.inningsId ?? 0),
+    )
+    allInningsText =
+      inningsEntries.length > 0
+        ? inningsEntries.map(({ team, e }) => {
+            const ord =
+              typeof e.inningsId === 'number' && e.inningsId >= 1
+                ? ordinal(e.inningsId)
+                : null
+            const label = shortCodeFor(event, team) ?? team
+            const dec = e.isDeclared ? ' dec' : ''
+            return `${ord ? `${ord} Inn: ` : ''}${fmtInningsLine(label, e)}${dec}`
+          })
+        : null
   }
-  inningsEntries.sort(
-    (a, b) => (a.e.inningsId ?? 0) - (b.e.inningsId ?? 0),
-  )
-  const allInningsText: string[] | null =
-    inningsEntries.length > 0
-      ? inningsEntries.map(({ team, e }) => {
-          const ord =
-            typeof e.inningsId === 'number' && e.inningsId >= 1
-              ? ordinal(e.inningsId)
-              : null
-          const label = shortCodeFor(event, team) ?? team
-          const dec = e.isDeclared ? ' dec' : ''
-          return `${ord ? `${ord} Inn: ` : ''}${fmtInningsLine(label, e)}${dec}`
-        })
-      : null
 
   return {
     battingName: battingTeam,
@@ -240,6 +270,7 @@ export function crexScoreCard(event: CricketEvent): CrexScoreCardData | null {
     overNumber,
     allInningsText,
     statusText,
+    liveDetail: event.liveDetail ?? null,
     state,
   }
 }

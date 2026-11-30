@@ -97,6 +97,29 @@ export interface CrexScoreObject {
   battingTeam?: string
 }
 
+/** One innings from the backend `innings[]` (slice 3, live Crex j/k/l/m). */
+export interface CrexInnings {
+  inningsId: number
+  team: string
+  teamShort: string
+  runs: number
+  wickets: number
+  overs: number | string
+  label: '1st Inn' | '2nd Inn' | string
+  isDeclared: boolean
+}
+
+/** Live Crex detail (slice 3, SV3). Null unless the match is live and SV3
+ * returned something usable. All player/ball data is verbatim from Crex. */
+export interface CrexLiveDetail {
+  batsmen: Array<{ key: string; name: string; runs: number | null; balls: number | null; onStrike: boolean }>
+  bowler: { key: string; name: string; runs: number; balls: number; wickets: number; overs: string } | null
+  balls: Array<{ over: number; inningsId: number; balls: string[]; runs: number; score: string }>
+  session: number | null
+  oversLeftToday: string | null
+  dayNumber: number | null
+}
+
 export interface CricketEvent {
   id: string
   sport: string
@@ -116,16 +139,22 @@ export interface CricketEvent {
   venue?: string
   // Crex score-card fields (backend B-9; all optional — the frontend derives
   // the same figures from `score` when the backend has not shipped them yet).
-  // `flagUrl` is rendered ONLY when Crex provides it; it is never guessed.
+  // `flagUrl` is NOT a field: slice 3 proved definitively that no Crex
+  // endpoint serves a flag URL (the client builds one from a CDN pattern —
+  // a construction, forbidden). Team code only, never a flag.
   homeShort?: string | null
   awayShort?: string | null
-  flagUrl?: string | null
   crr?: number | null
   target?: number | null
   needsRuns?: number | null
   dayNumber?: number | null
   inningsLabel?: string | null
   overNumber?: number | null
+  /** All innings, chronological (backend slice 3). `[]` before the start. */
+  innings?: CrexInnings[]
+  /** Live detail (backend slice 3): batsmen, bowler, ball-by-ball, session,
+   * overs left today. Null unless the match is live and SV3 returned data. */
+  liveDetail?: CrexLiveDetail | null
   // Listing-gate flags (backend B-6; optional — the frontend computes the
   // same gate from /sports/live-all + snapshot freshness when absent).
   hasFreshScraped?: boolean

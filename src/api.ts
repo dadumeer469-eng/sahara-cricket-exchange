@@ -8,9 +8,12 @@ export const API_BASE: string =
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** Machine-readable error code from the server body, e.g. 'RATE_MISMATCH' / 'RATE_UNAVAILABLE'. */
+  code?: string
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -40,11 +43,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     data = null
   }
   if (!res.ok) {
-    const msg =
-      (data as { message?: string; error?: string } | null)?.message ||
-      (data as { message?: string; error?: string } | null)?.error ||
-      `Request failed (${res.status})`
-    throw new ApiError(res.status, msg)
+    const body = (data as { message?: string; error?: string; code?: string } | null) ?? null
+    const msg = body?.message || body?.error || `Request failed (${res.status})`
+    // Pass the server's machine-readable code through (e.g. RATE_MISMATCH /
+    // RATE_UNAVAILABLE from POST /exchange/offer) so callers can react to it.
+    throw new ApiError(res.status, msg, typeof body?.code === 'string' ? body.code : undefined)
   }
   return data as T
 }

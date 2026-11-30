@@ -7,6 +7,7 @@ import { DemoBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings }
 import { MarketSkeleton } from '../components/loading-skeletons'
 import {
   ballClass,
+  isFreshSnapshot,
   modelFancyToDisplay,
   ordinal,
   pickScrapedSnapshot,
@@ -97,6 +98,13 @@ export function Market() {
       setSlipError('Maintenance mode is on — placing bets is disabled.')
       return
     }
+    // Fail-closed bet validation (UX mirror of the backend rule): no fresh
+    // scraped snapshot for this event means no placing at all. The backend
+    // remains the authority — this only stops a doomed request early.
+    if (!isFreshSnapshot(scraped)) {
+      setSlipError('Live rates unavailable — betting paused for this match')
+      return
+    }
     if (!user) {
       navigate('/login')
       return
@@ -117,7 +125,14 @@ export function Market() {
       triggerRefresh()
       load()
     } catch (e) {
-      setSlipError(e instanceof ApiError ? e.message : 'Could not place the offer. Try again.')
+      // Fail-closed bet validation: the backend rejects with 409 + a code.
+      // Show the SERVER's message verbatim inside the slip (prominent
+      // ErrorBox, slip stays open so the user can retry or close it).
+      if (e instanceof ApiError && (e.code === 'RATE_MISMATCH' || e.code === 'RATE_UNAVAILABLE')) {
+        setSlipError(e.message)
+      } else {
+        setSlipError(e instanceof ApiError ? e.message : 'Could not place the offer. Try again.')
+      }
     } finally {
       setPlacing(false)
     }
@@ -158,6 +173,13 @@ export function Market() {
   const sBook = sData ? scrapedBookmaker(sData) : null
   const sFancy = sData ? scrapedFancyRows(sData) : []
   const sScore = sData ? scrapedScoreLines(sData) : null
+
+  // Fail-closed bet validation: placing is allowed only while a FRESH scraped
+  // snapshot exists for this event (same 60s rule as the display). `scraped`
+  // is already null when stale (pickScrapedSnapshot), isFreshSnapshot makes
+  // the rule explicit here. Display fallback is untouched — model odds still
+  // show when this is false.
+  const liveRatesAvailable = isFreshSnapshot(scraped)
 
   const marketOpen = sOdds
     ? event.status !== 'finished'
@@ -603,6 +625,12 @@ export function Market() {
                       You need to log in to place a bet. Demo login: demo@sahara.local / demo1234.
                     </p>
                   )}
+                  {!liveRatesAvailable && (
+                    <p className="muted small" role="status">
+                      Live rates unavailable — betting is paused for this match. Betting resumes
+                      when live rates return.
+                    </p>
+                  )}
                   {slipError && <ErrorBox message={slipError} />}
                   <div className="sheet-actions">
                     <Button variant="outline" type="button" className="flex-1" onClick={closeSlip}>
@@ -611,10 +639,16 @@ export function Market() {
                     <Button
                       type="button"
                       className="flex-1"
-                      disabled={placing || maintenanceMode || !stakeValid}
+                      disabled={placing || maintenanceMode || !stakeValid || !liveRatesAvailable}
                       onClick={placeSlip}
                     >
-                      {placing ? 'Placing…' : user ? `Place ${slip.side === 'back' ? 'Back' : 'Lay'} offer` : 'Log in to place'}
+                      {placing
+                        ? 'Placing…'
+                        : !liveRatesAvailable
+                          ? 'Live rates unavailable — betting paused'
+                          : user
+                            ? `Place ${slip.side === 'back' ? 'Back' : 'Lay'} offer`
+                            : 'Log in to place'}
                     </Button>
                   </div>
                 </>

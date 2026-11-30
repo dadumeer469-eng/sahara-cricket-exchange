@@ -4,8 +4,12 @@
 // traces to a live Crex response for the match, or to pure arithmetic on
 // live Crex fields (CRR, target/equation, day number, over number — see
 // gap §Y.2: derived arithmetic on live data is permitted, invented inputs
-// are not). Fields Crex does not provide — flag image, gold "Ball" label —
-// are NEVER computed here and stay absent from the card. Batsmen, bowler,
+// are not). The flag image URL is never built here from a guess: the
+// batting side's Crex team f_key arrives via the backend
+// (homeFlagKey/awayFlagKey, live top-matches data) and is passed through
+// as battingFlagKey; the ScoreCard builds the image from Crex's own CDN
+// pattern, or shows no flag when the key is absent. The gold "Ball" label
+// is not provided by Crex and stays absent. Batsmen, bowler,
 // ball-by-ball, session and overs-left-today arrive via `liveDetail`
 // (backend slice 3, SV3) and are passed through verbatim, never derived.
 //
@@ -38,6 +42,10 @@ export interface CrexScoreCardData {
   battingName: string | null
   /** Short code ONLY when the backend provides one — never guessed locally. */
   battingCode: string | null
+  /** Crex team f_key of the batting side (backend homeFlagKey/awayFlagKey),
+   * or null — the ScoreCard builds the flag image from it, or shows no
+   * flag when absent. Passed through from the live event, never guessed. */
+  battingFlagKey: string | null
   /** "1st Inn" / "2nd Inn" for the batting side, or null. */
   inningsLabel: string | null
   runs: number | null
@@ -150,6 +158,7 @@ export function crexScoreCard(event: CricketEvent): CrexScoreCardData | null {
     return {
       battingName: null,
       battingCode: null,
+      battingFlagKey: null,
       inningsLabel: null,
       runs: null,
       wickets: null,
@@ -258,6 +267,11 @@ export function crexScoreCard(event: CricketEvent): CrexScoreCardData | null {
   return {
     battingName: battingTeam,
     battingCode: battingTeam ? shortCodeFor(event, battingTeam) : null,
+    battingFlagKey: battingIsHome
+      ? (event.homeFlagKey ?? null)
+      : battingIsAway
+        ? (event.awayFlagKey ?? null)
+        : null,
     inningsLabel,
     runs: current.runs,
     wickets: typeof current.wickets === 'number' ? current.wickets : null,

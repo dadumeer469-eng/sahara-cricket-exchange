@@ -4,20 +4,34 @@
 //
 // Deliberately ABSENT (Crex provides none of these — gap-analysis §14.2,
 // api-contracts.md slice 3):
-//   - flag image / flag circle — DEFINITIVELY UNSOURCABLE (backend slice 3
-//     probed every Crex endpoint + the client JS; the client builds flags
-//     from a CDN pattern — a construction, forbidden). Team code only.
 //   - gold "Ball" label (no Crex field carries that meaning)
 //   - full-scorecard link (Crex provides no full card)
+// Flag (1 Dec 2026, owner order "flag lagao jaise crex me hai"): the
+// batting side's Crex team f_key (card.battingFlagKey, live top-matches
+// data) builds the image from Crex's own CDN pattern
+// (cricketvectors.akamaized.net/Teams/<f_key>.png — verified live: "O"
+// -> 200 real India flag, "R" -> 200 real NZ flag). The images are
+// already circular with transparent corners, like the reference. A failed
+// image hides itself (team code only); no key means no flag at all.
 // Rendered from `liveDetail` (backend slice 3, SV3) when present:
 //   batsmen (striker first), bowler, per-ball "Over N" circles (latest
 //   over only, verbatim Crex tokens, never merged with scraper data),
 //   session, overs-left-today. The card re-spaces itself when any element
 //   is absent (§6.8).
-import { formatLeagueName } from '../api'
+import { useState } from 'react'
+import { flagUrlFor, formatLeagueName } from '../api'
 import type { CricketEvent } from '../api'
 import { crexScoreCard } from '../crexScore'
 import { pktTimeString } from '../pktDate'
+
+/** Team flag from the live Crex f_key. Hides itself on any load failure —
+ * the card then shows the team code only, exactly as before. */
+function FlagImg({ flagKey, alt }: { flagKey: string; alt: string }) {
+  const [failed, setFailed] = useState(false)
+  const url = flagUrlFor(flagKey)
+  if (failed || !url) return null
+  return <img className="sc-flag" src={url} alt={`${alt} flag`} onError={() => setFailed(true)} />
+}
 
 export function ScoreCard({ event }: { event: CricketEvent }) {
   const card = crexScoreCard(event)
@@ -67,6 +81,7 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
       <div className="sc-row1">
         <div className="sc-teams">
           <div className="sc-teamline">
+            {card.battingFlagKey && <FlagImg flagKey={card.battingFlagKey} alt={teamLabel} />}
             <span className="sc-code">{teamLabel}</span>
             {card.inningsLabel && <span className="sc-innings">{card.inningsLabel}</span>}
           </div>

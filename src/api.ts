@@ -139,9 +139,13 @@ export interface CricketEvent {
   venue?: string
   // Crex score-card fields (backend B-9; all optional — the frontend derives
   // the same figures from `score` when the backend has not shipped them yet).
-  // `flagUrl` is NOT a field: slice 3 proved definitively that no Crex
-  // endpoint serves a flag URL (the client builds one from a CDN pattern —
-  // a construction, forbidden). Team code only, never a flag.
+  // Flag keys (1 Dec 2026): the live Crex team f_keys (raw.b/raw.c from the
+  // top-matches payload). No Crex endpoint serves a flag URL — the image
+  // URL is built from Crex's own CDN pattern
+  // cricketvectors.akamaized.net/Teams/<f_key>.png (verified live: "O" -> 200
+  // real India flag, "R" -> 200 real NZ flag). A missing key means NO flag.
+  homeFlagKey?: string | null
+  awayFlagKey?: string | null
   homeShort?: string | null
   awayShort?: string | null
   crr?: number | null
@@ -1060,6 +1064,18 @@ export async function correctBet(
 // Gold 2026" — display the correct "Quaid-e-Azam" spelling. Unknown names pass through.
 export function formatLeagueName(name: string): string {
   return name.replace(/Quaid e Azam/g, 'Quaid-e-Azam')
+}
+
+/** Crex flag CDN — the same pattern Crex's own client uses for team
+ * flags: cricketvectors.akamaized.net/Teams/<team-fkey>.png. The key is
+ * the live Crex team f_key (backend homeFlagKey/awayFlagKey). Verified
+ * live 1 Dec 2026: "O" -> HTTP 200, the real India flag; "R" -> 200,
+ * the real New Zealand flag. Returns null when the team has no live
+ * Crex key — the caller renders the team code only, never a placeholder. */
+export const CREX_FLAG_CDN = 'https://cricketvectors.akamaized.net/Teams'
+export function flagUrlFor(key: string | null | undefined): string | null {
+  if (!key || typeof key !== 'string') return null
+  return `${CREX_FLAG_CDN}/${encodeURIComponent(key)}.png`
 }
 
 export function formatScore(score: CricketEvent['score']): string {

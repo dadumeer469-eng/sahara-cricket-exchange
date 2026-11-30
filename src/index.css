@@ -776,7 +776,10 @@ input, select { font: inherit; }
 /* ---------- Score card (§6) ---------- */
 .score-card { background: var(--navy-800-spec); color: #fff; margin: 8px -10px 0; }
 .score-card .sc-row1 { padding: 12px 12px 10px; min-height: 76px; display: flex; align-items: center; gap: 12px; }
-.score-card .sc-teamline { font-size: 18px; font-weight: 800; line-height: 1.2; }
+.score-card .sc-teamline { font-size: 18px; font-weight: 800; line-height: 1.2; display: flex; align-items: center; gap: 8px; }
+/* Team flag (1 Dec 2026): real Crex CDN image, already circular with
+   transparent corners — border-radius keeps it circular at any size. */
+.score-card .sc-flag { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: none; }
 .score-card .sc-code { font-variant-numeric: tabular-nums; }
 .score-card .sc-innings { font-size: 13px; font-weight: 400; color: var(--meta-grey); margin-left: 6px; }
 .score-card .sc-scoreline { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; }

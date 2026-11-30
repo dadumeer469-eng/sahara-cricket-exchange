@@ -302,7 +302,7 @@ export function Market() {
           ))}
         </div>
 
-        <div className="tabs" role="tablist" aria-label="Premium Cricket">
+        <div className="tabs tabs-nowrap" role="tablist" aria-label="Premium Cricket">
           <span className="small" style={{ alignSelf: 'center', fontWeight: 800, color: 'var(--orange)' }}>
             Premium Cricket
           </span>

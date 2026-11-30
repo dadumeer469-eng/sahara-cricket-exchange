@@ -114,6 +114,12 @@ export interface Bet {
   potential_return: number
   status: string
   created_at: string
+  // Admin shape may carry these; optional so the user shape still fits.
+  user_email?: string
+  userEmail?: string
+  email?: string
+  event_label?: string
+  eventLabel?: string
 }
 
 export interface Offer {
@@ -323,6 +329,266 @@ export async function adminDeduct(userId: string, amount: number): Promise<unkno
 
 export async function deleteUser(id: string): Promise<unknown> {
   return request<unknown>(`/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+// ---------- Admin panel v2 (contract: new endpoints, may 404 until backend deploys) ----------
+
+export interface SiteSettings {
+  commissionPct: number
+  minStake: number
+  maxStake: number
+  siteMaxStake: number
+  maintenanceMode: boolean
+  announcement: string
+}
+
+export interface AdminOverview {
+  totalUsers: number
+  activeToday: number
+  turnover: number
+  turnoverToday: number
+  openBets: number
+  openExposure: number
+  ggr: number
+  ggrToday: number
+  liveEvents: number
+  upcomingEvents: number
+  finishedEvents: number
+  recentActivity: Array<{ id: string; kind: 'txn' | 'audit'; text: string; createdAt: string }>
+}
+
+export interface AdminUserDetail {
+  user: {
+    id: string
+    email: string
+    username: string
+    balance: number
+    role: string
+    blocked: boolean
+    createdAt: string
+    maxStake: number | null
+    vip: boolean
+    tag: string | null
+  }
+  bets: Bet[]
+  transactions: WalletTx[]
+  exposure: { openStake: number; openBets: number; maxPayout: number; escrowHeld: number }
+}
+
+export interface AdminEventMarket {
+  name: string
+  kind: string
+  status: string
+  selections: number
+}
+
+export interface AdminEvent {
+  id: string
+  home: string
+  away: string
+  league: string
+  status: string
+  startTime: string
+  markets: AdminEventMarket[]
+}
+
+export interface ExposureRow {
+  eventId: string
+  label: string
+  league: string
+  status: string
+  openBets: number
+  staked: number
+  maxPayout: number
+  pairLiability: number
+  exposure: number
+}
+
+export interface AdminExposure {
+  totalExposure: number
+  perEvent: ExposureRow[]
+  topBackers: Array<{ email: string; openStake: number; exposure: number }>
+}
+
+export interface TopupRequest {
+  id: string
+  userId: string
+  userEmail: string
+  amount: number
+  status: string
+  note: string | null
+  createdAt: string
+  decidedAt: string | null
+  decidedBy: string | null
+}
+
+export interface Promotion {
+  id: string
+  title: string
+  description: string
+  bonusAmount: number
+  active: boolean
+  createdAt: string
+  createdBy: string
+}
+
+export interface AdminReports {
+  daily: Array<{ date: string; turnover: number; ggr: number; bets: number }>
+  topWinners: Array<{ email: string; net: number }>
+  topLosers: Array<{ email: string; net: number }>
+}
+
+export interface AuditEntry {
+  id: string
+  adminEmail: string
+  action: string
+  detail: string
+  createdAt: string
+}
+
+export async function fetchPublicSettings(): Promise<SiteSettings> {
+  return request<SiteSettings>('/api/settings')
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverview> {
+  return request<AdminOverview>('/admin/overview')
+}
+
+export async function fetchAdminUserDetail(id: string): Promise<AdminUserDetail> {
+  return request<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}`)
+}
+
+export async function updateUserLimits(
+  id: string,
+  payload: { maxStake: number | null; vip: boolean; tag: string | null },
+): Promise<{ user: AdminUserDetail['user'] }> {
+  return request<{ user: AdminUserDetail['user'] }>(`/admin/users/${encodeURIComponent(id)}/limits`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function voidBet(id: string, reason: string): Promise<{ bet: Bet; refunded: number }> {
+  return request<{ bet: Bet; refunded: number }>(`/admin/bets/${encodeURIComponent(id)}/void`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  })
+}
+
+export async function fetchAdminEvents(status?: string): Promise<AdminEvent[]> {
+  const q = status ? `?status=${encodeURIComponent(status)}` : ''
+  return request<AdminEvent[]>(`/admin/events${q}`)
+}
+
+export async function suspendMarket(eventId: string, marketName: string): Promise<unknown> {
+  return request<unknown>(
+    `/admin/events/${encodeURIComponent(eventId)}/markets/${encodeURIComponent(marketName)}/suspend`,
+    { method: 'POST' },
+  )
+}
+
+export async function resumeMarket(eventId: string, marketName: string): Promise<unknown> {
+  return request<unknown>(
+    `/admin/events/${encodeURIComponent(eventId)}/markets/${encodeURIComponent(marketName)}/resume`,
+    { method: 'POST' },
+  )
+}
+
+export async function settleEvent(
+  eventId: string,
+  payload: { winner: string } | { void: true; reason?: string },
+): Promise<{ eventId: string; winner?: string; settledBets: number }> {
+  return request<{ eventId: string; winner?: string; settledBets: number }>(
+    `/admin/events/${encodeURIComponent(eventId)}/settle`,
+    { method: 'POST', body: JSON.stringify(payload) },
+  )
+}
+
+export async function fetchAdminExposure(): Promise<AdminExposure> {
+  return request<AdminExposure>('/admin/exposure')
+}
+
+export async function fetchTopupRequests(status?: string): Promise<TopupRequest[]> {
+  const q = status ? `?status=${encodeURIComponent(status)}` : ''
+  return request<TopupRequest[]>(`/admin/topup-requests${q}`)
+}
+
+export async function approveTopupRequest(id: string): Promise<{ request: TopupRequest; balance: number }> {
+  return request<{ request: TopupRequest; balance: number }>(
+    `/admin/topup-requests/${encodeURIComponent(id)}/approve`,
+    { method: 'POST' },
+  )
+}
+
+export async function rejectTopupRequest(id: string, note?: string): Promise<{ request: TopupRequest }> {
+  return request<{ request: TopupRequest }>(
+    `/admin/topup-requests/${encodeURIComponent(id)}/reject`,
+    { method: 'POST', body: JSON.stringify({ note: note ?? '' }) },
+  )
+}
+
+export async function requestTopup(amount: number): Promise<{ request: TopupRequest }> {
+  return request<{ request: TopupRequest }>('/wallet/topup-request', {
+    method: 'POST',
+    body: JSON.stringify({ amount }),
+  })
+}
+
+export async function fetchPromotions(): Promise<Promotion[]> {
+  return request<Promotion[]>('/admin/promotions')
+}
+
+export async function createPromotion(payload: {
+  title: string
+  description?: string
+  bonusAmount: number
+}): Promise<{ promotion: Promotion }> {
+  return request<{ promotion: Promotion }>('/admin/promotions', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updatePromotion(
+  id: string,
+  payload: { active: boolean },
+): Promise<{ promotion: Promotion }> {
+  return request<{ promotion: Promotion }>(`/admin/promotions/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function grantPromotion(
+  id: string,
+  userId: string,
+): Promise<{ userId: string; email: string; balance: number }> {
+  return request<{ userId: string; email: string; balance: number }>(
+    `/admin/promotions/${encodeURIComponent(id)}/grant`,
+    { method: 'POST', body: JSON.stringify({ userId }) },
+  )
+}
+
+export async function fetchReports(days: number): Promise<AdminReports> {
+  return request<AdminReports>(`/admin/reports?days=${days}`)
+}
+
+export async function fetchAdminSettings(): Promise<SiteSettings> {
+  return request<SiteSettings>('/admin/settings')
+}
+
+export async function updateAdminSetting(
+  key: string,
+  value: string | number | boolean,
+): Promise<{ settings: SiteSettings }> {
+  return request<{ settings: SiteSettings }>('/admin/settings', {
+    method: 'POST',
+    body: JSON.stringify({ key, value }),
+  })
+}
+
+export async function fetchAuditLog(limit = 100): Promise<AuditEntry[]> {
+  return request<AuditEntry[]>(`/admin/audit-log?limit=${limit}`)
 }
 
 // ---------- Formatting helpers ----------

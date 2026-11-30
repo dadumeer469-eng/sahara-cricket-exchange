@@ -1,11 +1,34 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { fetchMyOffers, fetchWallet } from '../api'
+import { fetchMyOffers, fetchPublicSettings, fetchWallet } from '../api'
+import type { SiteSettings } from '../api'
 import { useAuth } from '../auth'
 
 export function triggerRefresh() {
   window.dispatchEvent(new Event('sahara:refresh'))
+}
+
+let cachedSettings: SiteSettings | null = null
+
+/** Site settings (announcement + maintenance mode). Fails silently — never crashes a page. */
+export function useSiteSettings(): SiteSettings | null {
+  const [settings, setSettings] = useState<SiteSettings | null>(cachedSettings)
+  useEffect(() => {
+    let live = true
+    fetchPublicSettings()
+      .then((s) => {
+        cachedSettings = s
+        if (live) setSettings(s)
+      })
+      .catch(() => {
+        /* Settings endpoint unavailable — render nothing extra. */
+      })
+    return () => {
+      live = false
+    }
+  }, [])
+  return settings
 }
 
 /** Re-run `fn` every `ms` and whenever the top-bar refresh button is tapped. */
@@ -162,9 +185,20 @@ function BottomNav() {
 }
 
 export function Layout({ children }: { children: ReactNode }) {
+  const settings = useSiteSettings()
   return (
     <div className="app-shell">
       <TopBar />
+      {settings?.announcement ? (
+        <div className="announcement-banner" role="status">
+          {settings.announcement}
+        </div>
+      ) : null}
+      {settings?.maintenanceMode ? (
+        <div className="maintenance-banner" role="status">
+          Maintenance mode is on — placing bets is currently disabled.
+        </div>
+      ) : null}
       <main className="page">{children}</main>
       <BottomNav />
     </div>

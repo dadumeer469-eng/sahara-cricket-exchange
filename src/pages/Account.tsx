@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ApiError, fetchTransactions, fetchWallet, topup } from '../api'
+import { ApiError, fetchTransactions, fetchWallet, requestTopup, topup } from '../api'
 import type { WalletTx } from '../api'
 import { useAuth } from '../auth'
 import { DemoBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
@@ -20,6 +20,9 @@ export function Account() {
   const [amount, setAmount] = useState('1000')
   const [topupMsg, setTopupMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [reqAmount, setReqAmount] = useState('1000')
+  const [reqMsg, setReqMsg] = useState<string | null>(null)
+  const [reqBusy, setReqBusy] = useState(false)
 
   const load = useCallback(async () => {
     if (!user) {
@@ -58,6 +61,27 @@ export function Account() {
       setTopupMsg(err instanceof ApiError ? err.message : 'Top-up failed.')
     } finally {
       setBusy(false)
+    }
+  }
+
+  const doRequestTopup = async (e: FormEvent) => {
+    e.preventDefault()
+    const amt = Number(reqAmount)
+    if (!Number.isFinite(amt) || amt < 1 || amt > 100000) {
+      setReqMsg('Enter an amount between 1 and 100,000 demo credits.')
+      return
+    }
+    setReqBusy(true)
+    setReqMsg(null)
+    try {
+      const res = await requestTopup(amt)
+      setReqMsg(
+        `Request sent: ${amt} demo credits (${res.request?.status ?? 'pending'}). An admin will approve it — your balance will update once approved.`,
+      )
+    } catch (err) {
+      setReqMsg(err instanceof ApiError ? err.message : 'Request failed.')
+    } finally {
+      setReqBusy(false)
     }
   }
 
@@ -117,6 +141,30 @@ export function Account() {
           {topupMsg && <div className="card" style={{ marginBottom: 10 }}>{topupMsg}</div>}
           <Button type="submit" disabled={busy}>
             {busy ? 'Topping up…' : 'Top up'}
+          </Button>
+        </form>
+      </Card>
+
+      <Card className="p-3 shadow-none">
+        <strong>Request demo credits</strong>
+        <p className="muted small" style={{ margin: '4px 0 10px' }}>
+          Ask an admin for demo credits — your request stays pending until an admin approves it. Virtual credits only, no real money.
+        </p>
+        <form onSubmit={doRequestTopup}>
+          <div className="field">
+            <Label htmlFor="request-amount">Amount (1 – 100,000)</Label>
+            <Input
+              id="request-amount"
+              type="number"
+              min={1}
+              max={100000}
+              value={reqAmount}
+              onChange={(e) => setReqAmount(e.target.value)}
+            />
+          </div>
+          {reqMsg && <div className="card" style={{ marginBottom: 10 }}>{reqMsg}</div>}
+          <Button type="submit" disabled={reqBusy}>
+            {reqBusy ? 'Sending…' : 'Request demo credits'}
           </Button>
         </form>
       </Card>

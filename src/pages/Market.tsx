@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ApiError, fetchBook, fetchEvent, fetchScrapedRates, formatLeagueName, formatScore, placeOffer } from '../api'
 import type { CricketEvent, ExchangeBook } from '../api'
 import { useAuth } from '../auth'
-import { DemoBanner, ErrorBox, triggerRefresh, useAutoRefresh } from '../components/Layout'
+import { DemoBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings } from '../components/Layout'
 import { MarketSkeleton } from '../components/loading-skeletons'
 import {
   ballClass,
@@ -50,6 +50,8 @@ export function Market() {
   const [placing, setPlacing] = useState(false)
   const [slipError, setSlipError] = useState<string | null>(null)
   const [slipDone, setSlipDone] = useState<string | null>(null)
+  const siteSettings = useSiteSettings()
+  const maintenanceMode = siteSettings?.maintenanceMode === true
 
   const load = useCallback(async () => {
     if (!eventId) return
@@ -91,6 +93,10 @@ export function Market() {
 
   const placeSlip = async () => {
     if (!slip || !eventId) return
+    if (maintenanceMode) {
+      setSlipError('Maintenance mode is on — placing bets is disabled.')
+      return
+    }
     if (!user) {
       navigate('/login')
       return
@@ -240,6 +246,11 @@ export function Market() {
   return (
     <div>
       <DemoBanner />
+      {maintenanceMode && (
+        <div className="error-box" role="alert">
+          Maintenance mode is on — placing bets and offers is disabled.
+        </div>
+      )}
 
       <div className="market-head">
         <h1>
@@ -339,7 +350,7 @@ export function Market() {
                   <button
                     type="button"
                     className={`odds-cell${row.suspended ? ' suspended' : ''}`}
-                    disabled={!marketOpen || row.suspended || row.backPrice === null}
+                    disabled={!marketOpen || maintenanceMode || row.suspended || row.backPrice === null}
                     onClick={() =>
                       row.backPrice !== null &&
                       openSlip({ marketName: 'Match Winner', selection: row.team, side: 'back', odds: row.backPrice })
@@ -355,7 +366,7 @@ export function Market() {
                   <button
                     type="button"
                     className={`odds-cell lay${row.suspended ? ' suspended' : ''}`}
-                    disabled={!marketOpen || row.suspended || row.layPrice === null}
+                    disabled={!marketOpen || maintenanceMode || row.suspended || row.layPrice === null}
                     onClick={() =>
                       row.layPrice !== null &&
                       openSlip({ marketName: 'Match Winner', selection: row.team, side: 'lay', odds: row.layPrice })
@@ -492,7 +503,7 @@ export function Market() {
               <button
                 type="button"
                 className="fancy-btn no"
-                disabled={m.settled || !m.no}
+                disabled={m.settled || maintenanceMode || !m.no}
                 onClick={() =>
                   m.no &&
                   openSlip({ marketName: m.name, selection: `${m.name} (No)`, side: 'back', odds: m.no.price })
@@ -505,7 +516,7 @@ export function Market() {
               <button
                 type="button"
                 className="fancy-btn yes"
-                disabled={m.settled || !m.yes}
+                disabled={m.settled || maintenanceMode || !m.yes}
                 onClick={() =>
                   m.yes &&
                   openSlip({ marketName: m.name, selection: `${m.name} (Yes)`, side: 'back', odds: m.yes.price })
@@ -600,7 +611,7 @@ export function Market() {
                     <Button
                       type="button"
                       className="flex-1"
-                      disabled={placing || !stakeValid}
+                      disabled={placing || maintenanceMode || !stakeValid}
                       onClick={placeSlip}
                     >
                       {placing ? 'Placing…' : user ? `Place ${slip.side === 'back' ? 'Back' : 'Lay'} offer` : 'Log in to place'}

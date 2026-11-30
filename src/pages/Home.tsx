@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, fetchEvents, formatScore } from '../api'
 import type { CricketEvent } from '../api'
-import { DemoBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
+import { DemoBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
+import { LiveStripSkeleton, MatchListSkeleton } from '../components/loading-skeletons'
 import { MatchRow } from '../components/MatchRow'
 
 export function Home() {
@@ -39,7 +40,12 @@ export function Home() {
       </p>
 
       {error && <ErrorBox message={error} />}
-      {!loaded && <Loading />}
+      {!loaded && !error && (
+        <>
+          <h2 className="section-title">Live now</h2>
+          <LiveStripSkeleton />
+        </>
+      )}
 
       {loaded && live.length > 0 && (
         <>
@@ -64,11 +70,15 @@ export function Home() {
       {loaded && upcoming.length === 0 && !error && (
         <div className="card muted">No upcoming matches right now. Check back soon.</div>
       )}
-      <div className="match-list">
-        {upcoming.map((e) => (
-          <MatchRow key={e.id} event={e} />
-        ))}
-      </div>
+      {!loaded && !error ? (
+        <MatchListSkeleton rows={3} />
+      ) : (
+        <div className="match-list">
+          {upcoming.map((e) => (
+            <MatchRow key={e.id} event={e} />
+          ))}
+        </div>
+      )}
 
       {finished.length > 0 && (
         <>

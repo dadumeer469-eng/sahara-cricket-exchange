@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents } from '../api'
 import type { CricketEvent } from '../api'
-import { DemoBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
+import { DemoBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
+import { MatchListSkeleton } from '../components/loading-skeletons'
 import { MatchRow } from '../components/MatchRow'
 
 export function InPlay() {
@@ -62,7 +63,7 @@ export function InPlay() {
 
       <h1 className="section-title" style={{ marginTop: 4 }}>In-Play</h1>
       {error && <ErrorBox message={error} />}
-      {!loaded && <Loading />}
+      {!loaded && !error && <MatchListSkeleton rows={4} />}
 
       {loaded && ordered.length === 0 && !error && (
         <div className="card muted">No matches available right now.</div>

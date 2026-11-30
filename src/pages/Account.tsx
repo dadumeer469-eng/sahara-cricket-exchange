@@ -5,6 +5,10 @@ import { ApiError, fetchTransactions, fetchWallet, topup } from '../api'
 import type { WalletTx } from '../api'
 import { useAuth } from '../auth'
 import { DemoBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
+import { Button } from '../components/ui/button'
+import { Card } from '../components/ui/card'
+import { Input } from '../components/ui/input'
+import { Label } from '../components/ui/label'
 
 export function Account() {
   const { user, logout } = useAuth()
@@ -64,9 +68,9 @@ export function Account() {
         <h1 className="section-title" style={{ marginTop: 4 }}>Account</h1>
         <div className="card">
           <p className="muted">Log in to see your wallet, transactions and top-up.</p>
-          <button className="btn" type="button" onClick={() => navigate('/login')}>
+          <Button type="button" onClick={() => navigate('/login')}>
             Log in
-          </button>
+          </Button>
         </div>
       </div>
     )
@@ -77,7 +81,7 @@ export function Account() {
       <DemoBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Account</h1>
 
-      <div className="card">
+      <Card className="p-3 shadow-none">
         <div className="muted">{user.name} · {user.email}</div>
         <div className="muted small">Role: {user.role}</div>
         <div style={{ marginTop: 10 }}>
@@ -91,17 +95,17 @@ export function Account() {
             <Link to="/admin">Open admin panel →</Link>
           </p>
         )}
-      </div>
+      </Card>
 
-      <div className="card">
+      <Card className="p-3 shadow-none">
         <strong>Top up (demo credits)</strong>
         <p className="muted small" style={{ margin: '4px 0 10px' }}>
           Demo self top-up — virtual credits only, no real money.
         </p>
         <form onSubmit={doTopup}>
           <div className="field">
-            <label htmlFor="topup-amount">Amount (1 – 100,000)</label>
-            <input
+            <Label htmlFor="topup-amount">Amount (1 – 100,000)</Label>
+            <Input
               id="topup-amount"
               type="number"
               min={1}
@@ -111,11 +115,11 @@ export function Account() {
             />
           </div>
           {topupMsg && <div className="card" style={{ marginBottom: 10 }}>{topupMsg}</div>}
-          <button className="btn" type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy}>
             {busy ? 'Topping up…' : 'Top up'}
-          </button>
+          </Button>
         </form>
-      </div>
+      </Card>
 
       <h2 className="section-title">Transactions</h2>
       {error && <ErrorBox message={error} />}
@@ -151,11 +155,11 @@ export function Account() {
       )}
 
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-        <button className="btn btn-secondary" type="button" onClick={() => navigate('/multi')}>
+        <Button variant="secondary" type="button" onClick={() => navigate('/multi')}>
           My Bets
-        </button>
-        <button
-          className="btn btn-ghost"
+        </Button>
+        <Button
+          variant="outline"
           type="button"
           onClick={() => {
             logout()
@@ -163,7 +167,7 @@ export function Account() {
           }}
         >
           Log out
-        </button>
+        </Button>
       </div>
     </div>
   )

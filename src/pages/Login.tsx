@@ -4,6 +4,10 @@ import { useNavigate } from 'react-router-dom'
 import { ApiError } from '../api'
 import { useAuth } from '../auth'
 import { DemoBanner, ErrorBox } from '../components/Layout'
+import { Button } from '../components/ui/button'
+import { Card } from '../components/ui/card'
+import { Input } from '../components/ui/input'
+import { Label } from '../components/ui/label'
 
 export function Login() {
   const { user, login, loading } = useAuth()
@@ -43,8 +47,8 @@ export function Login() {
 
       <form className="card" onSubmit={submit}>
         <div className="field">
-          <label htmlFor="login-email">Email</label>
-          <input
+          <Label htmlFor="login-email">Email</Label>
+          <Input
             id="login-email"
             type="email"
             autoComplete="email"
@@ -55,8 +59,8 @@ export function Login() {
           />
         </div>
         <div className="field">
-          <label htmlFor="login-password">Password</label>
-          <input
+          <Label htmlFor="login-password">Password</Label>
+          <Input
             id="login-password"
             type="password"
             autoComplete="current-password"
@@ -67,19 +71,19 @@ export function Login() {
           />
         </div>
         {error && <ErrorBox message={error} />}
-        <button className="btn btn-block" type="submit" disabled={busy || loading}>
+        <Button className="w-full" type="submit" disabled={busy || loading}>
           {busy ? 'Logging in…' : 'Log in'}
-        </button>
+        </Button>
       </form>
 
-      <div className="card">
+      <Card className="p-3 shadow-none">
         <strong>Demo accounts</strong>
         <p className="muted small" style={{ margin: '6px 0 0' }}>
           Demo user: demo@sahara.local / demo1234 (10,000 demo credits)
           <br />
           Admin: admin@sahara.local / admin1234
         </p>
-      </div>
+      </Card>
     </div>
   )
 }

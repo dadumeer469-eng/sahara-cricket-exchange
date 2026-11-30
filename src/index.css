@@ -1,6 +1,74 @@
 /* Sahara Cricket Exchange — learning demo (virtual credits only).
    Mobile-first, 390px reference width. Dark navy theme, yellow top bar. */
 
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---- shadcn tokens, themed to the EXISTING dark-navy + yellow palette ----
+   The app has no light mode: :root IS the dark theme. These tokens map the
+   app's own colours (--navy-*, --yellow, --line, --muted) onto shadcn's
+   names, so shadcn components render in the exchange palette and shadcn's
+   default light theme can never leak in. */
+:root {
+  --radius: 0.625rem;
+  --background: #0a1626;
+  --foreground: #eef3fa;
+  --card: #10233c;
+  --card-foreground: #eef3fa;
+  --popover: #0e2138;
+  --popover-foreground: #eef3fa;
+  --primary: #f7c948;
+  --primary-foreground: #101c2e;
+  --secondary: #1b3a63;
+  --secondary-foreground: #eef3fa;
+  --muted: #12294d;
+  --muted-foreground: #8fa3bd;
+  --accent: #12294d;
+  --accent-foreground: #eef3fa;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --border: #22395c;
+  --input: #22395c;
+  --ring: #f7c948;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
 :root {
   --navy-900: #0a1626;
   --navy-800: #0e2138;
@@ -203,27 +271,6 @@ input, select { font: inherit; }
 .muted { color: var(--muted); font-size: 13px; }
 .small { font-size: 12.5px; }
 
-.btn {
-  display: inline-block;
-  border: 0;
-  border-radius: 8px;
-  padding: 12px 16px;
-  font-weight: 700;
-  background: var(--yellow);
-  color: var(--ink);
-}
-.btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.btn-secondary { background: var(--navy-600); color: var(--text); }
-.btn-danger { background: #b91c1c; color: #fff; }
-.btn-ghost {
-  background: transparent;
-  border: 1px solid var(--line);
-  color: var(--text);
-}
-.btn-sm { padding: 12px 10px; font-size: 13px; border-radius: 6px; }
-
-.btn-block { width: 100%; }
-
 .field { margin-bottom: 12px; }
 .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 .field input, .field select {
@@ -371,23 +418,6 @@ input, select { font: inherit; }
 .market-section { margin: 16px 0; }
 .market-section .odds-table { border-radius: 0 0 10px 10px; }
 
-.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
-/* Single-row scrollable tabs (Fancy Bet) — never wrap "Odd-Even" onto a second row. */
-.tabs-nowrap { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
-.tabs-nowrap .tab { flex: none; }
-.tab {
-  background: var(--navy-700);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 12px 14px;
-  font-size: 13px;
-  font-weight: 600;
-  min-height: 44px;
-}
-.tab.active { background: var(--orange); border-color: var(--orange); color: #fff; }
-.tab.teal-active.active { background: var(--teal); border-color: var(--teal); }
-
 .fancy-row {
   display: flex;
   align-items: center;
@@ -414,26 +444,7 @@ input, select { font: inherit; }
 .fancy-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .fancy-btn .side-label { display: block; font-size: 10px; font-weight: 700; opacity: 0.9; }
 
-.settled-badge {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--muted);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 2px 8px;
-  white-space: nowrap;
-}
-
-/* ---------- Bet slip ---------- */
-.sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(2, 6, 17, 0.7);
-  z-index: 60;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
+/* ---------- Bet slip (shadcn Sheet content keeps the .sheet look) ---------- */
 .sheet {
   width: 100%;
   max-width: 480px;
@@ -446,7 +457,6 @@ input, select { font: inherit; }
   overflow-y: auto;
 }
 .sheet h2 { margin: 0 0 4px; font-size: 17px; }
-.sheet .slip-meta { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
 .slip-side { display: inline-block; font-weight: 800; font-size: 12px; border-radius: 999px; padding: 3px 10px; margin-bottom: 8px; }
 .slip-side.back { background: var(--back-blue); color: #fff; }
 .slip-side.lay { background: var(--lay-rose); color: #fff; }
@@ -455,7 +465,6 @@ input, select { font: inherit; }
 .slip-figure .k { font-size: 11.5px; color: var(--muted); }
 .slip-figure .v { font-size: 16px; font-weight: 800; }
 .sheet-actions { display: flex; gap: 8px; margin-top: 12px; }
-.sheet-actions .btn { flex: 1; }
 
 /* ---------- Tables (admin / account) ---------- */
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }

@@ -17,6 +17,18 @@ import {
 import type { AdminStats, Bet, User, WalletTx } from '../api'
 import { useAuth } from '../auth'
 import { DemoBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
+import { Badge } from '../components/ui/badge'
+import { Button } from '../components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog'
+import { Input } from '../components/ui/input'
+import { Label } from '../components/ui/label'
 
 function AdminUserRow({
   u,
@@ -26,6 +38,7 @@ function AdminUserRow({
   onAction: (fn: () => Promise<void>, okMsg: string) => Promise<void>
 }) {
   const [amount, setAmount] = useState('1000')
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const isAdmin = u.role === 'admin'
 
   const credit = () => {
@@ -43,48 +56,88 @@ function AdminUserRow({
       () => setUserBlocked(u.id, !u.blocked).then(() => undefined),
       `${u.email} ${u.blocked ? 'unblocked' : 'blocked'}.`,
     )
-  const remove = () => {
-    if (!window.confirm(`Delete user ${u.email}? This cannot be undone.`)) return
+  const remove = () => setConfirmDelete(true)
+  const confirmRemove = () => {
+    setConfirmDelete(false)
     void onAction(() => deleteUser(u.id).then(() => undefined), `Deleted ${u.email}.`)
   }
 
   return (
-    <tr>
-      <td>
-        <strong>{u.name}</strong>
-        <br />
-        <span className="muted small">{u.email}</span>
-      </td>
-      <td>{u.balance.toLocaleString('en-US')}</td>
-      <td>{u.role}</td>
-      <td>{u.blocked ? 'Blocked' : 'Active'}</td>
-      <td>
-        <div className="admin-row-actions">
-          <input
-            className="amount-input"
-            type="number"
-            min={1}
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            aria-label={`Amount for ${u.email}`}
-            disabled={isAdmin}
-          />
-          <button className="btn btn-sm" type="button" onClick={credit} disabled={isAdmin}>
-            Credit
-          </button>
-          <button className="btn btn-sm btn-secondary" type="button" onClick={deduct} disabled={isAdmin}>
-            Deduct
-          </button>
-          <button className="btn btn-sm btn-ghost" type="button" onClick={toggleBlock} disabled={isAdmin}>
-            {u.blocked ? 'Unblock' : 'Block'}
-          </button>
-          <button className="btn btn-sm btn-danger" type="button" onClick={remove} disabled={isAdmin}>
-            Delete
-          </button>
-        </div>
-        {isAdmin && <div className="muted small">Admin accounts are protected.</div>}
-      </td>
-    </tr>
+    <>
+      <tr>
+        <td>
+          <strong>{u.name}</strong>
+          <br />
+          <span className="muted small">{u.email}</span>
+        </td>
+        <td>{u.balance.toLocaleString('en-US')}</td>
+        <td>
+          {isAdmin ? <Badge>Admin</Badge> : <Badge variant="secondary">User</Badge>}
+        </td>
+        <td>
+          {u.blocked ? (
+            <Badge variant="destructive">Blocked</Badge>
+          ) : (
+            <Badge variant="outline">Active</Badge>
+          )}
+        </td>
+        <td>
+          <div className="admin-row-actions">
+            <Input
+              className="amount-input"
+              type="number"
+              min={1}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              aria-label={`Amount for ${u.email}`}
+              disabled={isAdmin}
+            />
+            <Button size="sm" type="button" onClick={credit} disabled={isAdmin}>
+              Credit
+            </Button>
+            <Button size="sm" variant="secondary" type="button" onClick={deduct} disabled={isAdmin}>
+              Deduct
+            </Button>
+            <Button size="sm" variant="outline" type="button" onClick={toggleBlock} disabled={isAdmin}>
+              {u.blocked ? 'Unblock' : 'Block'}
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              type="button"
+              className="bg-[#b91c1c] text-white hover:bg-[#991b1b]"
+              onClick={remove}
+              disabled={isAdmin}
+            >
+              Delete
+            </Button>
+          </div>
+          {isAdmin && <div className="muted small">Admin accounts are protected.</div>}
+        </td>
+      </tr>
+      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete user?</DialogTitle>
+            <DialogDescription>
+              Delete {u.email}? This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" type="button" onClick={() => setConfirmDelete(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="bg-[#b91c1c] text-white hover:bg-[#991b1b]"
+              onClick={confirmRemove}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 
@@ -196,9 +249,9 @@ export function Admin() {
         <h1 className="section-title" style={{ marginTop: 4 }}>Admin panel</h1>
         <div className="card">
           <p className="muted">Log in as an admin to open this panel.</p>
-          <button className="btn" type="button" onClick={() => navigate('/login')}>
+          <Button type="button" onClick={() => navigate('/login')}>
             Log in
-          </button>
+          </Button>
         </div>
       </div>
     )
@@ -280,8 +333,8 @@ export function Admin() {
           <h2 className="section-title">Create user</h2>
           <form className="card" onSubmit={submitCreate}>
             <div className="field">
-              <label htmlFor="cu-email">Email</label>
-              <input
+              <Label htmlFor="cu-email">Email</Label>
+              <Input
                 id="cu-email"
                 type="email"
                 value={email}
@@ -291,8 +344,8 @@ export function Admin() {
               />
             </div>
             <div className="field">
-              <label htmlFor="cu-password">Password (min 6 characters)</label>
-              <input
+              <Label htmlFor="cu-password">Password (min 6 characters)</Label>
+              <Input
                 id="cu-password"
                 type="password"
                 value={password}
@@ -303,8 +356,8 @@ export function Admin() {
               />
             </div>
             <div className="field">
-              <label htmlFor="cu-name">Name (optional)</label>
-              <input
+              <Label htmlFor="cu-name">Name (optional)</Label>
+              <Input
                 id="cu-name"
                 type="text"
                 value={name}
@@ -313,8 +366,8 @@ export function Admin() {
               />
             </div>
             <div className="field">
-              <label htmlFor="cu-balance">Initial credits (0 – 100,000)</label>
-              <input
+              <Label htmlFor="cu-balance">Initial credits (0 – 100,000)</Label>
+              <Input
                 id="cu-balance"
                 type="number"
                 min={0}
@@ -323,9 +376,9 @@ export function Admin() {
                 onChange={(e) => setInitialBalance(e.target.value)}
               />
             </div>
-            <button className="btn" type="submit" disabled={creating}>
+            <Button type="submit" disabled={creating}>
               {creating ? 'Creating…' : 'Create user'}
-            </button>
+            </Button>
             <p className="muted small" style={{ margin: '8px 0 0' }}>
               Only admins can create accounts — there is no public registration.
             </p>

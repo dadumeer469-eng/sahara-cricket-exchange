@@ -4,6 +4,8 @@ import { ApiError, cancelOffer, fetchMyBets, fetchMyOffers } from '../api'
 import type { Bet, Offer } from '../api'
 import { useAuth } from '../auth'
 import { DemoBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
+import { Button } from '../components/ui/button'
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs'
 
 export function Multi() {
   const { user } = useAuth()
@@ -52,9 +54,9 @@ export function Multi() {
         <h1 className="section-title" style={{ marginTop: 4 }}>My Bets</h1>
         <div className="card">
           <p className="muted">Log in to see your bets and offers.</p>
-          <button className="btn" type="button" onClick={() => navigate('/login')}>
+          <Button type="button" onClick={() => navigate('/login')}>
             Log in
-          </button>
+          </Button>
         </div>
       </div>
     )
@@ -64,14 +66,12 @@ export function Multi() {
     <div>
       <DemoBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>My Bets &amp; Offers</h1>
-      <div className="tabs">
-        <button type="button" className={`tab${tab === 'bets' ? ' active' : ''}`} onClick={() => setTab('bets')}>
-          My Bets
-        </button>
-        <button type="button" className={`tab${tab === 'offers' ? ' active' : ''}`} onClick={() => setTab('offers')}>
-          My Offers
-        </button>
-      </div>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as 'bets' | 'offers')} className="my-2.5 gap-0">
+        <TabsList aria-label="My bets and offers">
+          <TabsTrigger value="bets">My Bets</TabsTrigger>
+          <TabsTrigger value="offers">My Offers</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       {error && <ErrorBox message={error} />}
       {actionMsg && <div className="card">{actionMsg}</div>}
@@ -139,9 +139,9 @@ export function Multi() {
                       <td>{o.status ?? 'open'}</td>
                       <td>
                         {(o.status === 'open' || !o.status) && (
-                          <button className="btn btn-sm btn-ghost" type="button" onClick={() => cancel(o.id)}>
+                          <Button size="sm" variant="outline" type="button" onClick={() => cancel(o.id)}>
                             Cancel
-                          </button>
+                          </Button>
                         )}
                       </td>
                     </tr>

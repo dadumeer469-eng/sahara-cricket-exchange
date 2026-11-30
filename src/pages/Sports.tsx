@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents } from '../api'
 import type { CricketEvent } from '../api'
-import { DemoBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
+import { DemoBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
+import { MatchListSkeleton } from '../components/loading-skeletons'
 import { MatchRow } from '../components/MatchRow'
 
 export function Sports() {
@@ -38,7 +39,7 @@ export function Sports() {
       </p>
 
       {error && <ErrorBox message={error} />}
-      {!loaded && <Loading />}
+      {!loaded && !error && <MatchListSkeleton rows={4} />}
 
       {live.length > 0 && (
         <>

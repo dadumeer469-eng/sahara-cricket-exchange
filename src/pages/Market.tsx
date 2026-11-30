@@ -3,7 +3,15 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ApiError, fetchBook, fetchEvent, formatLeagueName, formatScore, placeOffer } from '../api'
 import type { CricketEvent, ExchangeBook, Market as EventMarket } from '../api'
 import { useAuth } from '../auth'
-import { DemoBanner, ErrorBox, Loading, triggerRefresh, useAutoRefresh } from '../components/Layout'
+import { DemoBanner, ErrorBox, triggerRefresh, useAutoRefresh } from '../components/Layout'
+import { MarketSkeleton } from '../components/loading-skeletons'
+import { Badge } from '../components/ui/badge'
+import { Button } from '../components/ui/button'
+import { Input } from '../components/ui/input'
+import { Label } from '../components/ui/label'
+import { Separator } from '../components/ui/separator'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../components/ui/sheet'
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs'
 
 type FancyCat = 'Popular' | 'Match' | 'Innings' | 'Over' | 'Batsman'
 
@@ -106,7 +114,7 @@ export function Market() {
     return (
       <div>
         <DemoBanner />
-        <Loading label="Loading market…" />
+        <MarketSkeleton />
       </div>
     )
   }
@@ -116,9 +124,9 @@ export function Market() {
       <div>
         <DemoBanner />
         <ErrorBox message={error || 'Match not found.'} />
-        <button className="btn btn-secondary" type="button" onClick={() => navigate('/in-play')}>
+        <Button variant="secondary" type="button" onClick={() => navigate('/in-play')}>
           Back to In-Play
-        </button>
+        </Button>
       </div>
     )
   }
@@ -289,33 +297,37 @@ export function Market() {
           <span>Fancy Bet</span>
           <span className="sub">Odds only — no invented amounts</span>
         </div>
-        <div className="tabs tabs-nowrap" role="tablist" aria-label="Fancy categories">
-          {FANCY_TABS.map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={`tab teal-active${fancyTab === t ? ' active' : ''}`}
-              onClick={() => setFancyTab(t)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
+        <Tabs value={fancyTab} onValueChange={setFancyTab} className="my-2.5 gap-0">
+          <TabsList aria-label="Fancy categories">
+            {FANCY_TABS.map((t) => (
+              <TabsTrigger
+                key={t}
+                value={t}
+                className="data-active:border-[var(--teal)] data-active:bg-[var(--teal)]"
+              >
+                {t}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
 
-        <div className="tabs tabs-nowrap" role="tablist" aria-label="Premium Cricket">
-          <span className="small" style={{ alignSelf: 'center', fontWeight: 800, color: 'var(--orange)' }}>
+        <div className="flex items-center gap-2" style={{ margin: '10px 0' }}>
+          <span className="small" style={{ fontWeight: 800, color: 'var(--orange)', whiteSpace: 'nowrap' }}>
             Premium Cricket
           </span>
-          {premiumVisible.map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={`tab${premiumTab === t ? ' active' : ''}`}
-              onClick={() => setPremiumTab(t)}
-            >
-              {t}
-            </button>
-          ))}
+          <Tabs
+            value={premiumTab}
+            onValueChange={(v) => setPremiumTab(v as 'All' | FancyCat)}
+            className="min-w-0 flex-1 gap-0"
+          >
+            <TabsList aria-label="Premium Cricket">
+              {premiumVisible.map((t) => (
+                <TabsTrigger key={t} value={t}>
+                  {t}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </div>
 
         {!isLive && fancyMarkets.length === 0 && (
@@ -346,7 +358,7 @@ export function Market() {
                     </span>
                   )}
                 </div>
-                {settled && <span className="settled-badge">Settled</span>}
+                {settled && <Badge variant="outline">Settled</Badge>}
                 <button
                   type="button"
                   className="fancy-btn no"
@@ -379,97 +391,96 @@ export function Market() {
         )}
       </div>
 
-      {/* ---- Bet slip ---- */}
-      {slip && (
-        <div className="sheet-backdrop" onClick={closeSlip}>
-          <div
-            className="sheet"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Bet slip"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <span className={`slip-side ${slip.side}`}>{slip.side === 'back' ? 'BACK' : 'LAY'}</span>
-            <h2>{slip.selection}</h2>
-            <div className="slip-meta">
-              {slip.marketName} · {event.home} vs {event.away} · Odds {slip.odds}
-            </div>
+      {/* ---- Bet slip (shadcn Sheet, bottom) ---- */}
+      <Sheet open={slip !== null} onOpenChange={(open) => { if (!open) closeSlip() }}>
+        <SheetContent side="bottom" className="sheet mx-auto">
+          {slip && (
+            <>
+              <span className={`slip-side ${slip.side}`}>{slip.side === 'back' ? 'BACK' : 'LAY'}</span>
+              <SheetHeader className="gap-1 p-0">
+                <SheetTitle className="text-[17px] font-extrabold">{slip.selection}</SheetTitle>
+                <SheetDescription className="text-[13px] text-[var(--muted)]">
+                  {slip.marketName} · {event.home} vs {event.away} · Odds {slip.odds}
+                </SheetDescription>
+              </SheetHeader>
 
-            {slipDone ? (
-              <>
-                <div className="card" style={{ marginBottom: 0 }}>{slipDone}</div>
-                <div className="sheet-actions">
-                  <button className="btn btn-secondary" type="button" onClick={closeSlip}>
-                    Done
-                  </button>
-                  <button className="btn" type="button" onClick={() => navigate('/multi')}>
-                    View my bets
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="field">
-                  <label htmlFor="slip-stake">Stake (credits, demo)</label>
-                  <input
-                    id="slip-stake"
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={stake}
-                    onChange={(e) => setStake(e.target.value)}
-                    placeholder="100"
-                  />
-                </div>
-                <div className="slip-figures">
-                  {slip.side === 'back' ? (
-                    <>
-                      <div className="slip-figure">
-                        <div className="k">Return if wins</div>
-                        <div className="v">{stakeValid ? backReturn.toFixed(2) : '—'}</div>
-                      </div>
-                      <div className="slip-figure">
-                        <div className="k">Profit</div>
-                        <div className="v">{stakeValid ? backProfit.toFixed(2) : '—'}</div>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="slip-figure">
-                        <div className="k">Liability</div>
-                        <div className="v">{stakeValid ? layLiability.toFixed(2) : '—'}</div>
-                      </div>
-                      <div className="slip-figure">
-                        <div className="k">Win if selection loses</div>
-                        <div className="v">{stakeValid ? stakeNum.toFixed(2) : '—'}</div>
-                      </div>
-                    </>
+              {slipDone ? (
+                <>
+                  <div className="card" style={{ marginBottom: 0 }}>{slipDone}</div>
+                  <div className="sheet-actions">
+                    <Button variant="secondary" type="button" className="flex-1" onClick={closeSlip}>
+                      Done
+                    </Button>
+                    <Button type="button" className="flex-1" onClick={() => navigate('/multi')}>
+                      View my bets
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="field">
+                    <Label htmlFor="slip-stake">Stake (credits, demo)</Label>
+                    <Input
+                      id="slip-stake"
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={stake}
+                      onChange={(e) => setStake(e.target.value)}
+                      placeholder="100"
+                    />
+                  </div>
+                  <div className="slip-figures">
+                    {slip.side === 'back' ? (
+                      <>
+                        <div className="slip-figure">
+                          <div className="k">Return if wins</div>
+                          <div className="v">{stakeValid ? backReturn.toFixed(2) : '—'}</div>
+                        </div>
+                        <div className="slip-figure">
+                          <div className="k">Profit</div>
+                          <div className="v">{stakeValid ? backProfit.toFixed(2) : '—'}</div>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="slip-figure">
+                          <div className="k">Liability</div>
+                          <div className="v">{stakeValid ? layLiability.toFixed(2) : '—'}</div>
+                        </div>
+                        <div className="slip-figure">
+                          <div className="k">Win if selection loses</div>
+                          <div className="v">{stakeValid ? stakeNum.toFixed(2) : '—'}</div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  <Separator />
+                  {!user && (
+                    <p className="muted small">
+                      You need to log in to place a bet. Demo login: demo@sahara.local / demo1234.
+                    </p>
                   )}
-                </div>
-                {!user && (
-                  <p className="muted small">
-                    You need to log in to place a bet. Demo login: demo@sahara.local / demo1234.
-                  </p>
-                )}
-                {slipError && <ErrorBox message={slipError} />}
-                <div className="sheet-actions">
-                  <button className="btn btn-ghost" type="button" onClick={closeSlip}>
-                    Cancel
-                  </button>
-                  <button
-                    className="btn"
-                    type="button"
-                    disabled={placing || !stakeValid}
-                    onClick={placeSlip}
-                  >
-                    {placing ? 'Placing…' : user ? `Place ${slip.side === 'back' ? 'Back' : 'Lay'} offer` : 'Log in to place'}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
+                  {slipError && <ErrorBox message={slipError} />}
+                  <div className="sheet-actions">
+                    <Button variant="outline" type="button" className="flex-1" onClick={closeSlip}>
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      className="flex-1"
+                      disabled={placing || !stakeValid}
+                      onClick={placeSlip}
+                    >
+                      {placing ? 'Placing…' : user ? `Place ${slip.side === 'back' ? 'Back' : 'Lay'} offer` : 'Log in to place'}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   )
 }

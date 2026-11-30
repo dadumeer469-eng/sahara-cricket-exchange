@@ -102,6 +102,11 @@ export interface User {
   role: string
   blocked: boolean
   createdAt?: string
+  parentId?: string | null
+  parentEmail?: string | null
+  creditLimit?: number
+  commissionPct?: number
+  maxWin?: number | null
 }
 
 export interface Bet {
@@ -299,6 +304,10 @@ export async function createUser(payload: {
   password: string
   name?: string
   initialBalance?: number
+  role?: 'agent' | 'user'
+  parentId?: string
+  commissionPct?: number
+  creditLimit?: number
 }): Promise<{ user: User }> {
   return request<{ user: User }>('/admin/users', {
     method: 'POST',
@@ -340,6 +349,9 @@ export interface SiteSettings {
   siteMaxStake: number
   maintenanceMode: boolean
   announcement: string
+  commissionCeiling: number
+  liabilityCeiling: number
+  siteMaxWin: number
 }
 
 export interface AdminOverview {
@@ -367,8 +379,13 @@ export interface AdminUserDetail {
     blocked: boolean
     createdAt: string
     maxStake: number | null
+    maxWin?: number | null
     vip: boolean
     tag: string | null
+    parentId?: string | null
+    parentEmail?: string | null
+    creditLimit?: number
+    commissionPct?: number
   }
   bets: Bet[]
   transactions: WalletTx[]
@@ -414,6 +431,7 @@ export interface TopupRequest {
   id: string
   userId: string
   userEmail: string
+  agentEmail?: string | null
   amount: number
   status: string
   note: string | null
@@ -460,7 +478,7 @@ export async function fetchAdminUserDetail(id: string): Promise<AdminUserDetail>
 
 export async function updateUserLimits(
   id: string,
-  payload: { maxStake: number | null; vip: boolean; tag: string | null },
+  payload: { maxStake?: number | null; maxWin?: number | null; vip?: boolean; tag?: string | null },
 ): Promise<{ user: AdminUserDetail['user'] }> {
   return request<{ user: AdminUserDetail['user'] }>(`/admin/users/${encodeURIComponent(id)}/limits`, {
     method: 'PATCH',
@@ -581,14 +599,291 @@ export async function updateAdminSetting(
   key: string,
   value: string | number | boolean,
 ): Promise<{ settings: SiteSettings }> {
+  // The backend stores snake_case keys; accept camelCase from the UI too.
+  const snake: Record<string, string> = {
+    commissionPct: 'commission_pct',
+    minStake: 'min_stake',
+    maxStake: 'max_stake',
+    siteMaxStake: 'site_max_stake',
+    maintenanceMode: 'maintenance_mode',
+    commissionCeiling: 'commission_ceiling',
+    liabilityCeiling: 'liability_ceiling',
+    siteMaxWin: 'site_max_win',
+  }
   return request<{ settings: SiteSettings }>('/admin/settings', {
     method: 'POST',
-    body: JSON.stringify({ key, value }),
+    body: JSON.stringify({ key: snake[key] ?? key, value }),
   })
 }
 
 export async function fetchAuditLog(limit = 100): Promise<AuditEntry[]> {
   return request<AuditEntry[]>(`/admin/audit-log?limit=${limit}`)
+}
+
+// ---------- Master-admin hierarchy (research §13) ----------
+
+export interface StaffMe {
+  id: string
+  email: string
+  username: string
+  role: string
+  parentId: string | null
+  parentEmail: string | null
+  balance: number
+  creditLimit: number
+  commissionPct: number
+  remainingCredit: number | null
+  blocked: boolean
+}
+
+export interface AgentStats {
+  id: string
+  email: string
+  username: string
+  name: string
+  parentId: string | null
+  blocked: boolean
+  createdAt: string
+  creditLimit: number
+  creditUsed: number
+  remainingCredit: number
+  balance: number
+  commissionPct: number
+  playersCount: number
+  turnover: number
+  openExposure: number
+  openBets: number
+  openStake: number
+  ggr: number
+  settledTurnover: number
+  settledBets: number
+  commissionEarned: number
+  period: string
+  masterOverride?: number
+  masterRate?: number
+}
+
+export interface AgentDetail {
+  agent: AgentStats
+  players: User[]
+  bets: Bet[]
+  exposurePerEvent: Array<{ eventId: string; label: string; openBets: number; staked: number; exposure: number }>
+  settlement: Settlement
+}
+
+export interface PlayerRow extends User {
+  agentEmail: string | null
+  openBets: number
+  openStake: number
+  openExposure: number
+}
+
+export interface CommissionEntry {
+  id: string
+  period: string
+  sourceBetId: string | null
+  ggr: number
+  rate: number
+  amount: number
+  kind: string
+  note: string | null
+  createdAt: string
+}
+
+export interface Settlement {
+  agentId: string
+  agentEmail: string
+  period: string
+  turnover: number
+  ggr: number
+  settledBets: number
+  rate: number
+  commission: number
+  balanceCarriedForward: number
+  masterOverride: number
+  masterRate: number
+  generated: boolean
+  generatedAt: string | null
+  entries?: CommissionEntry[]
+}
+
+export interface RiskData {
+  totalExposure: number
+  liabilityCeiling: number
+  liabilityWarning: boolean
+  liabilityBreached: boolean
+  perEvent: ExposureRow[]
+  perAgent: Array<{ agentId: string; agentEmail: string; openBets: number; openStake: number; exposure: number }>
+  topSelections: Array<{
+    eventId: string
+    eventLabel: string
+    market: string
+    selection: string
+    bets: number
+    stake: number
+    potentialPayout: number
+    netExposure: number
+  }>
+  unsettledFinished: Array<{ eventId: string; label: string; openBets: number; openStake: number }>
+}
+
+export interface DashboardData {
+  turnoverToday: number
+  betsPlaced: number
+  potentialPayout: number
+  openLiability: number
+  liabilityLive: number
+  liabilityPreMatch: number
+  ggrToday: number
+  trend: Array<{ date: string; turnover: number; bets: number; ggr: number }>
+  topMarkets: Array<{ market: string; bets: number; turnover: number }>
+  topPlayers: Array<{ email: string; bets: number; turnover: number }>
+  unsettledFinished: number
+  leaderboard: Array<{
+    agentId: string
+    agentEmail: string
+    playersCount: number
+    turnover: number
+    ggr: number
+    openExposure: number
+    commissionEarned: number
+  }>
+}
+
+export interface AgentPnl {
+  agentId: string
+  agentEmail: string
+  period: string
+  playersCount: number
+  turnover: number
+  settledTurnover: number
+  ggr: number
+  commissionPct: number
+  commissionEarned: number
+  masterOverride: number
+  openExposure: number
+  balance: number
+  creditLimit: number
+  creditUsed: number
+}
+
+export async function fetchAdminMe(): Promise<StaffMe> {
+  return request<StaffMe>('/admin/me')
+}
+
+export async function fetchAgents(period?: string): Promise<AgentStats[]> {
+  const q = period ? `?period=${encodeURIComponent(period)}` : ''
+  return request<AgentStats[]>(`/admin/agents${q}`)
+}
+
+export async function createAgent(payload: {
+  email: string
+  password: string
+  name?: string
+  commissionPct: number
+  creditLimit: number
+}): Promise<{ user: User }> {
+  return request<{ user: User }>('/admin/agents', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchAgentDetail(id: string, period?: string): Promise<AgentDetail> {
+  const q = period ? `?period=${encodeURIComponent(period)}` : ''
+  return request<AgentDetail>(`/admin/agents/${encodeURIComponent(id)}${q}`)
+}
+
+export async function agentCredit(
+  id: string,
+  payload: { direction: 'topup' | 'topdown'; amount: number; reason?: string },
+): Promise<{ agentId: string; email: string; balance: number }> {
+  return request<{ agentId: string; email: string; balance: number }>(
+    `/admin/agents/${encodeURIComponent(id)}/credit`,
+    { method: 'POST', body: JSON.stringify(payload) },
+  )
+}
+
+export async function updateAgentLimits(
+  id: string,
+  payload: { creditLimit?: number; commissionPct?: number },
+): Promise<{ agent: AgentStats }> {
+  return request<{ agent: AgentStats }>(`/admin/agents/${encodeURIComponent(id)}/limits`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchPlayers(): Promise<PlayerRow[]> {
+  return request<PlayerRow[]>('/admin/players')
+}
+
+export async function fetchSettlements(period?: string): Promise<Settlement[]> {
+  const q = period ? `?period=${encodeURIComponent(period)}` : ''
+  return request<Settlement[]>(`/admin/settlements${q}`)
+}
+
+export async function fetchSettlement(agentId: string, period?: string): Promise<Settlement> {
+  const q = period ? `?period=${encodeURIComponent(period)}` : ''
+  return request<Settlement>(`/admin/settlements/${encodeURIComponent(agentId)}${q}`)
+}
+
+export async function generateSettlement(agentId: string, period?: string): Promise<Settlement> {
+  return request<Settlement>(`/admin/settlements/${encodeURIComponent(agentId)}/generate`, {
+    method: 'POST',
+    body: JSON.stringify(period ? { period } : {}),
+  })
+}
+
+export async function downloadSettlementCsv(agentId: string, period?: string): Promise<void> {
+  const token = localStorage.getItem('sahara_token')
+  const q = period ? `?period=${encodeURIComponent(period)}` : ''
+  const res = await fetch(`${API_BASE}/admin/settlements/${encodeURIComponent(agentId)}/export${q}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  if (!res.ok) throw new ApiError(res.status, 'Could not export the settlement CSV.')
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `sahara-settlement-${agentId}-${period ?? 'current'}.csv`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
+export async function fetchRisk(): Promise<RiskData> {
+  return request<RiskData>('/admin/risk')
+}
+
+export async function fetchDashboard(): Promise<DashboardData> {
+  return request<DashboardData>('/admin/dashboard')
+}
+
+export async function fetchAgentReports(period?: string): Promise<AgentPnl[]> {
+  const q = period ? `?period=${encodeURIComponent(period)}` : ''
+  return request<AgentPnl[]>(`/admin/reports/agents${q}`)
+}
+
+export async function manualSettleBet(
+  id: string,
+  result: 'won' | 'lost' | 'void',
+): Promise<{ bet: Bet; paid: number }> {
+  return request<{ bet: Bet; paid: number }>(`/admin/bets/${encodeURIComponent(id)}/settle`, {
+    method: 'POST',
+    body: JSON.stringify({ result }),
+  })
+}
+
+export async function correctBet(
+  id: string,
+  payload: { result: 'won' | 'lost' | 'void'; reason: string },
+): Promise<{ bet: Bet; delta: number }> {
+  return request<{ bet: Bet; delta: number }>(`/admin/bets/${encodeURIComponent(id)}/correct`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 }
 
 // ---------- Formatting helpers ----------

@@ -5,31 +5,47 @@ import {
   ApiError,
   adminDeduct,
   adminTopup,
+  agentCredit,
   approveTopupRequest,
+  correctBet,
+  createAgent,
   createPromotion,
   createUser,
   deleteUser,
+  downloadSettlementCsv,
   fetchAdminBets,
   fetchAdminEvents,
   fetchAdminExposure,
+  fetchAdminMe,
   fetchAdminOverview,
   fetchAdminSettings,
   fetchAdminStats,
   fetchAdminTransactions,
   fetchAdminUserDetail,
   fetchAdminUsers,
+  fetchAgentDetail,
+  fetchAgentReports,
+  fetchAgents,
   fetchAuditLog,
+  fetchDashboard,
   fetchLive,
+  fetchPlayers,
   fetchPromotions,
   fetchReports,
+  fetchRisk,
+  fetchSettlement,
+  fetchSettlements,
   fetchTopupRequests,
+  generateSettlement,
   grantPromotion,
+  manualSettleBet,
   rejectTopupRequest,
   resumeMarket,
   setUserBlocked,
   settleEvent,
   suspendMarket,
   updateAdminSetting,
+  updateAgentLimits,
   updatePromotion,
   updateUserLimits,
   voidBet,
@@ -40,10 +56,18 @@ import type {
   AdminOverview,
   AdminReports,
   AdminUserDetail,
+  AgentDetail,
+  AgentPnl,
+  AgentStats,
   AuditEntry,
   Bet,
+  DashboardData,
+  PlayerRow,
   Promotion,
+  RiskData,
+  Settlement,
   SiteSettings,
+  StaffMe,
   TopupRequest,
   User,
   WalletTx,
@@ -67,6 +91,8 @@ import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs'
 
 type SectionId =
   | 'overview'
+  | 'agents'
+  | 'players'
   | 'users'
   | 'bets'
   | 'markets'
@@ -74,11 +100,16 @@ type SectionId =
   | 'payments'
   | 'promotions'
   | 'reports'
+  | 'settlements'
   | 'settings'
   | 'audit'
 
-const SECTIONS: Array<{ id: SectionId; label: string }> = [
+// Master admin sees everything; an agent sees only its own downline —
+// never master settings, promotions, markets or the audit log.
+const MASTER_SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'overview', label: 'Overview' },
+  { id: 'agents', label: 'Agents' },
+  { id: 'players', label: 'Players' },
   { id: 'users', label: 'Users' },
   { id: 'bets', label: 'Bets' },
   { id: 'markets', label: 'Markets & Events' },
@@ -86,8 +117,18 @@ const SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'payments', label: 'Payments' },
   { id: 'promotions', label: 'Promotions' },
   { id: 'reports', label: 'Reports' },
+  { id: 'settlements', label: 'Settlements' },
   { id: 'settings', label: 'Settings' },
   { id: 'audit', label: 'Audit Log' },
+]
+
+const AGENT_SECTIONS: Array<{ id: SectionId; label: string }> = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'players', label: 'My Players' },
+  { id: 'bets', label: 'Bets' },
+  { id: 'risk', label: 'Risk & Exposure' },
+  { id: 'payments', label: 'Payments' },
+  { id: 'settlements', label: 'My Settlement' },
 ]
 
 function fmt(n: number | null | undefined): string {
@@ -167,7 +208,16 @@ function AdminUserRow({
           <span className="muted small">{u.email}</span>
         </td>
         <td>{u.balance.toLocaleString('en-US')}</td>
-        <td>{isAdmin ? <Badge>Admin</Badge> : <Badge variant="secondary">User</Badge>}</td>
+        <td>
+          {isAdmin ? (
+            <Badge>Master Admin</Badge>
+          ) : u.role === 'agent' ? (
+            <Badge variant="default">Agent · {u.commissionPct ?? 0}%</Badge>
+          ) : (
+            <Badge variant="secondary">Player</Badge>
+          )}
+          {u.parentEmail && <><br /><span className="muted small">Agent: {u.parentEmail}</span></>}
+        </td>
         <td>
           {u.blocked ? (
             <Badge variant="destructive">Blocked</Badge>
@@ -247,6 +297,7 @@ function UserDetailDialog({
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [maxStake, setMaxStake] = useState('')
+  const [maxWin, setMaxWin] = useState('')
   const [vip, setVip] = useState(false)
   const [tag, setTag] = useState('')
   const [saving, setSaving] = useState(false)
@@ -268,6 +319,7 @@ function UserDetailDialog({
         if (cancelled) return
         setDetail(d)
         setMaxStake(d.user.maxStake === null || d.user.maxStake === undefined ? '' : String(d.user.maxStake))
+        setMaxWin(d.user.maxWin === null || d.user.maxWin === undefined ? '' : String(d.user.maxWin))
         setVip(!!d.user.vip)
         setTag(d.user.tag ?? '')
       })
@@ -290,10 +342,15 @@ function UserDetailDialog({
       setSaveMsg('Max stake must be a positive number, or empty for no limit.')
       return
     }
+    const mw = maxWin.trim() === '' ? null : Number(maxWin)
+    if (mw !== null && (!Number.isFinite(mw) || mw < 0)) {
+      setSaveMsg('Max win must be a positive number, or empty for no limit.')
+      return
+    }
     setSaving(true)
     setSaveMsg(null)
     try {
-      await updateUserLimits(user.id, { maxStake: ms, vip, tag: tag.trim() || null })
+      await updateUserLimits(user.id, { maxStake: ms, maxWin: mw, vip, tag: tag.trim() || null })
       setSaveMsg('Limits saved.')
       onSaved()
     } catch (e2) {
@@ -341,6 +398,8 @@ function UserDetailDialog({
               Escrow held: {fmt(detail.exposure.escrowHeld)} demo credits · Joined:{' '}
               {fmtDate(detail.user.createdAt)} · {detail.user.vip ? 'VIP' : 'Standard'}
               {detail.user.tag ? ` · Tag: ${detail.user.tag}` : ''}
+              {detail.user.parentEmail ? ` · Agent: ${detail.user.parentEmail}` : ''}
+              {detail.user.role === 'agent' ? ` · Commission: ${detail.user.commissionPct ?? 0}% · Credit limit: ${fmt(detail.user.creditLimit)}` : ''}
             </p>
             <form onSubmit={saveLimits} style={{ marginTop: 12 }}>
               <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>Limits</h3>
@@ -352,6 +411,17 @@ function UserDetailDialog({
                   min={0}
                   value={maxStake}
                   onChange={(e) => setMaxStake(e.target.value)}
+                  placeholder="No limit"
+                />
+              </div>
+              <div className="field">
+                <Label htmlFor="ud-maxwin">Max win per bet (demo credits, empty = no limit)</Label>
+                <Input
+                  id="ud-maxwin"
+                  type="number"
+                  min={0}
+                  value={maxWin}
+                  onChange={(e) => setMaxWin(e.target.value)}
                   placeholder="No limit"
                 />
               </div>
@@ -439,6 +509,239 @@ function UserDetailDialog({
   )
 }
 
+/* ---------------- Agent detail dialog (master: full downline view) ---------------- */
+
+function AgentDetailDialog({
+  agentId,
+  onClose,
+  onAction,
+}: {
+  agentId: string | null
+  onClose: () => void
+  onAction: (fn: () => Promise<void>, okMsg: string) => Promise<void>
+}) {
+  const [detail, setDetail] = useState<AgentDetail | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [creditAmount, setCreditAmount] = useState('10000')
+  const [creditDirection, setCreditDirection] = useState<'topup' | 'topdown'>('topup')
+  const [creditReason, setCreditReason] = useState('')
+  const [limitCredit, setLimitCredit] = useState('')
+  const [limitCommission, setLimitCommission] = useState('')
+
+  useEffect(() => {
+    if (!agentId) {
+      setDetail(null)
+      return
+    }
+    let cancelled = false
+    setLoading(true)
+    setErr(null)
+    fetchAgentDetail(agentId)
+      .then((d) => {
+        if (cancelled) return
+        setDetail(d)
+        setLimitCredit(String(d.agent.creditLimit))
+        setLimitCommission(String(d.agent.commissionPct))
+      })
+      .catch((e) => {
+        if (!cancelled) setErr(e instanceof ApiError ? e.message : 'Could not load agent detail.')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [agentId])
+
+  const a = detail?.agent
+  return (
+    <Dialog open={agentId !== null} onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="max-h-[88vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{a ? `${a.name} — agent` : 'Agent details'}</DialogTitle>
+          <DialogDescription>
+            {a ? `${a.email} · Commission ${a.commissionPct}% · All amounts are virtual demo credits.` : ''}
+          </DialogDescription>
+        </DialogHeader>
+        {loading && <Loading />}
+        {err && <ErrorBox message={err} />}
+        {a && (
+          <>
+            <div className="stat-grid" style={{ marginBottom: 0 }}>
+              <div className="stat-card"><div className="k">Players</div><div className="v">{fmt(a.playersCount)}</div></div>
+              <div className="stat-card"><div className="k">Balance</div><div className="v">{fmt(a.balance)}</div></div>
+              <div className="stat-card"><div className="k">Credit limit</div><div className="v">{fmt(a.creditLimit)}</div></div>
+              <div className="stat-card"><div className="k">Credit used</div><div className="v">{fmt(a.creditUsed)}</div></div>
+              <div className="stat-card"><div className="k">Remaining credit</div><div className="v">{fmt(a.remainingCredit)}</div></div>
+              <div className="stat-card"><div className="k">Turnover</div><div className="v">{fmt(a.turnover)}</div></div>
+              <div className="stat-card"><div className="k">Open exposure</div><div className="v">{fmt(a.openExposure)}</div></div>
+              <div className="stat-card"><div className="k">GGR ({a.period})</div><div className="v">{fmt(a.ggr)}</div></div>
+              <div className="stat-card"><div className="k">Commission earned ({a.period})</div><div className="v">{fmt(a.commissionEarned)}</div></div>
+              <div className="stat-card"><div className="k">Master override</div><div className="v">{fmt(a.masterOverride)}</div></div>
+            </div>
+            <p className="muted small" style={{ margin: '8px 0 0' }}>
+              {a.blocked ? 'BLOCKED — its whole downline cannot bet.' : 'Active.'} Joined {fmtDate(a.createdAt)}
+            </p>
+
+            <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Credit top-up / top-down</h3>
+            <div style={{ display: 'grid', gap: 8 }}>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <Label htmlFor="ag-credit-amount">Amount (demo credits)</Label>
+                <Input id="ag-credit-amount" type="number" min={1} value={creditAmount} onChange={(e) => setCreditAmount(e.target.value)} />
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <Label htmlFor="ag-credit-dir">Direction</Label>
+                <select id="ag-credit-dir" value={creditDirection} onChange={(e) => setCreditDirection(e.target.value as 'topup' | 'topdown')}>
+                  <option value="topup">Top-up (master → agent)</option>
+                  <option value="topdown">Top-down (agent → master)</option>
+                </select>
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <Label htmlFor="ag-credit-reason">Reason (optional)</Label>
+                <Input id="ag-credit-reason" type="text" value={creditReason} onChange={(e) => setCreditReason(e.target.value)} placeholder="e.g. Weekly float" />
+              </div>
+              <div className="admin-row-actions">
+                <Button
+                  size="sm"
+                  type="button"
+                  onClick={() => {
+                    const amt = Number(creditAmount)
+                    if (!Number.isFinite(amt) || amt < 1) return
+                    void onAction(
+                      () => agentCredit(a.id, { direction: creditDirection, amount: amt, reason: creditReason.trim() || undefined }).then(() => undefined),
+                      `Agent credit ${creditDirection === 'topup' ? 'topped up' : 'taken down'} by ${amt} for ${a.email}.`,
+                    )
+                  }}
+                >
+                  {creditDirection === 'topup' ? 'Top up agent' : 'Top down agent'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  type="button"
+                  onClick={() => void onAction(
+                    () => setUserBlocked(a.id, !a.blocked).then(() => undefined),
+                    `${a.email} ${a.blocked ? 'unblocked' : 'blocked — its whole downline stops betting'}.`,
+                  )}
+                >
+                  {a.blocked ? 'Unblock agent' : 'Block / freeze agent'}
+                </Button>
+              </div>
+            </div>
+
+            <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Limits</h3>
+            <div style={{ display: 'grid', gap: 8 }}>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <Label htmlFor="ag-limit-credit">Credit limit (demo credits)</Label>
+                <Input id="ag-limit-credit" type="number" min={0} value={limitCredit} onChange={(e) => setLimitCredit(e.target.value)} />
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <Label htmlFor="ag-limit-comm">Commission % (max = ceiling)</Label>
+                <Input id="ag-limit-comm" type="number" min={0} max={90} step={0.5} value={limitCommission} onChange={(e) => setLimitCommission(e.target.value)} />
+              </div>
+              <div>
+                <Button
+                  size="sm"
+                  type="button"
+                  onClick={() => {
+                    const cl = Number(limitCredit)
+                    const cm = Number(limitCommission)
+                    if (!Number.isFinite(cl) || !Number.isFinite(cm)) return
+                    void onAction(
+                      () => updateAgentLimits(a.id, { creditLimit: cl, commissionPct: cm }).then(() => undefined),
+                      `Agent limits saved for ${a.email}.`,
+                    )
+                  }}
+                >
+                  Save limits
+                </Button>
+              </div>
+            </div>
+
+            {detail && (
+              <>
+                <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Settlement ({detail.settlement.period})</h3>
+                <div className="stat-grid" style={{ marginBottom: 0 }}>
+                  <div className="stat-card"><div className="k">Turnover</div><div className="v">{fmt(detail.settlement.turnover)}</div></div>
+                  <div className="stat-card"><div className="k">GGR</div><div className="v">{fmt(detail.settlement.ggr)}</div></div>
+                  <div className="stat-card"><div className="k">Rate</div><div className="v">{detail.settlement.rate}%</div></div>
+                  <div className="stat-card"><div className="k">Commission</div><div className="v">{fmt(detail.settlement.commission)}</div></div>
+                  <div className="stat-card"><div className="k">Carried forward</div><div className="v">{fmt(detail.settlement.balanceCarriedForward)}</div></div>
+                  <div className="stat-card"><div className="k">Generated</div><div className="v">{detail.settlement.generated ? 'Yes' : 'Not yet'}</div></div>
+                </div>
+
+                <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Players ({detail.players.length})</h3>
+                {detail.players.length === 0 ? (
+                  <p className="muted small">No players under this agent yet.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead><tr><th>Player</th><th>Balance</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {detail.players.map((p) => (
+                          <tr key={p.id}>
+                            <td><strong>{p.name}</strong><br /><span className="muted small">{p.email}</span></td>
+                            <td>{fmt(p.balance)}</td>
+                            <td>{p.blocked ? 'Blocked' : 'Active'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Exposure per event</h3>
+                {detail.exposurePerEvent.length === 0 ? (
+                  <p className="muted small">No open exposure in this downline.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead><tr><th>Event</th><th>Open bets</th><th>Staked</th><th>Exposure</th></tr></thead>
+                      <tbody>
+                        {detail.exposurePerEvent.map((r) => (
+                          <tr key={r.eventId}>
+                            <td>{r.label}</td>
+                            <td>{r.openBets}</td>
+                            <td>{fmt(r.staked)}</td>
+                            <td>{fmt(r.exposure)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Recent downline bets ({detail.bets.length})</h3>
+                {detail.bets.length === 0 ? (
+                  <p className="muted small">No bets yet.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead><tr><th>Player</th><th>Selection</th><th>Stake</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {detail.bets.slice(0, 20).map((b) => (
+                          <tr key={b.id}>
+                            <td>{betUserEmail(b)}</td>
+                            <td>{b.selection}<br /><span className="muted small">{b.market}</span></td>
+                            <td>{b.stake}</td>
+                            <td>{b.status}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /* ---------------- Main admin panel ---------------- */
 
 export function Admin() {
@@ -463,6 +766,16 @@ export function Admin() {
   const [actionMsg, setActionMsg] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
+
+  // Master-admin hierarchy state (research §13)
+  const [me, setMe] = useState<StaffMe | null>(null)
+  const [agentsList, setAgentsList] = useState<AgentStats[]>([])
+  const [players, setPlayers] = useState<PlayerRow[]>([])
+  const [risk, setRisk] = useState<RiskData | null>(null)
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null)
+  const [settlements, setSettlements] = useState<Settlement[]>([])
+  const [mySettlement, setMySettlement] = useState<Settlement | null>(null)
+  const [agentReports, setAgentReports] = useState<AgentPnl[]>([])
 
   // Filters
   const [userSearch, setUserSearch] = useState('')
@@ -493,6 +806,35 @@ export function Admin() {
   const [name, setName] = useState('')
   const [initialBalance, setInitialBalance] = useState('0')
   const [creating, setCreating] = useState(false)
+  const [createRole, setCreateRole] = useState<'user' | 'agent'>('user')
+  const [createParentId, setCreateParentId] = useState('')
+  const [createCommission, setCreateCommission] = useState('20')
+  const [createCreditLimit, setCreateCreditLimit] = useState('50000')
+
+  // Agent detail dialog
+  const [detailAgentId, setDetailAgentId] = useState<string | null>(null)
+  // Create-agent form (master)
+  const [agentEmail, setAgentEmail] = useState('')
+  const [agentPassword, setAgentPassword] = useState('')
+  const [agentName, setAgentName] = useState('')
+  const [agentCommission, setAgentCommission] = useState('20')
+  const [agentCreditLimit, setAgentCreditLimit] = useState('50000')
+  const [creatingAgent, setCreatingAgent] = useState(false)
+  // Create-player form (agent + master)
+  const [playerEmail, setPlayerEmail] = useState('')
+  const [playerPassword, setPlayerPassword] = useState('')
+  const [playerName, setPlayerName] = useState('')
+  const [playerBalance, setPlayerBalance] = useState('0')
+  const [playerParentId, setPlayerParentId] = useState('')
+  const [creatingPlayer, setCreatingPlayer] = useState(false)
+  // Settlement view
+  const [settlementAgentId, setSettlementAgentId] = useState('')
+  // Manual settle / correct dialogs
+  const [settleBetId, setSettleBetId] = useState<string | null>(null)
+  const [settleBetResult, setSettleBetResult] = useState<'won' | 'lost' | 'void'>('won')
+  const [correctBetId, setCorrectBetId] = useState<string | null>(null)
+  const [correctBetResult, setCorrectBetResult] = useState<'won' | 'lost' | 'void'>('won')
+  const [correctBetReason, setCorrectBetReason] = useState('')
 
   // Promotions form
   const [promoTitle, setPromoTitle] = useState('')
@@ -509,6 +851,9 @@ export function Admin() {
   const [fMinStake, setFMinStake] = useState('')
   const [fMaxStake, setFMaxStake] = useState('')
   const [fSiteMaxStake, setFSiteMaxStake] = useState('')
+  const [fCommissionCeiling, setFCommissionCeiling] = useState('')
+  const [fLiabilityCeiling, setFLiabilityCeiling] = useState('')
+  const [fSiteMaxWin, setFSiteMaxWin] = useState('')
   const [fMaintenance, setFMaintenance] = useState(false)
   const [fAnnouncement, setFAnnouncement] = useState('')
   const [settingsSaved, setSettingsSaved] = useState<string | null>(null)
@@ -520,22 +865,28 @@ export function Admin() {
     setFMinStake(String(settings.minStake))
     setFMaxStake(String(settings.maxStake))
     setFSiteMaxStake(String(settings.siteMaxStake))
+    setFCommissionCeiling(String(settings.commissionCeiling ?? 50))
+    setFLiabilityCeiling(String(settings.liabilityCeiling ?? 500000))
+    setFSiteMaxWin(String(settings.siteMaxWin ?? 500000))
     setFMaintenance(!!settings.maintenanceMode)
     setFAnnouncement(settings.announcement ?? '')
   }, [settings])
 
   const load = useCallback(async () => {
-    if (!user || user.role !== 'admin') {
+    if (!user || (user.role !== 'admin' && user.role !== 'agent')) {
       setLoaded(true)
       return
     }
-    const [s, u, b, t, live] = await Promise.all([
+    const isMaster = user.role === 'admin'
+    const [meData, s, u, b, t, live] = await Promise.all([
+      safe(fetchAdminMe()),
       safe(fetchAdminStats()),
       safe(fetchAdminUsers()),
       safe(fetchAdminBets()),
       safe(fetchAdminTransactions()),
       safe(fetchLive()),
     ])
+    if (meData) setMe(meData)
     if (s) setStats(s as Record<string, unknown>)
     if (u) setUsers(u)
     if (b) setBets(b)
@@ -552,24 +903,44 @@ export function Admin() {
       setError(null)
     }
     // New endpoints — each degrades independently if the backend hasn't deployed them yet.
-    const [ov, evs, exp, tu, pr, rep, st, au] = await Promise.all([
+    const [ov, evs, exp, tu, rep, dash, rk, pls] = await Promise.all([
       safe(fetchAdminOverview()),
       safe(fetchAdminEvents()),
       safe(fetchAdminExposure()),
       safe(fetchTopupRequests()),
-      safe(fetchPromotions()),
       safe(fetchReports(reportDaysRef.current)),
-      safe(fetchAdminSettings()),
-      safe(fetchAuditLog(100)),
+      safe(fetchDashboard()),
+      safe(fetchRisk()),
+      safe(fetchPlayers()),
     ])
     if (ov) setOverview(ov)
     if (evs) setEvents(evs)
     if (exp) setExposure(exp)
     if (tu) setTopups(tu)
-    if (pr) setPromos(pr)
     if (rep) setReports(rep)
-    if (st) setSettings(st)
-    if (au) setAudit(au)
+    if (dash) setDashboard(dash)
+    if (rk) setRisk(rk)
+    if (pls) setPlayers(pls)
+    if (isMaster) {
+      const [pr, st, au, ag, ar, stl] = await Promise.all([
+        safe(fetchPromotions()),
+        safe(fetchAdminSettings()),
+        safe(fetchAuditLog(100)),
+        safe(fetchAgents()),
+        safe(fetchAgentReports()),
+        safe(fetchSettlements()),
+      ])
+      if (pr) setPromos(pr)
+      if (st) setSettings(st)
+      if (au) setAudit(au)
+      if (ag) setAgentsList(ag)
+      if (ar) setAgentReports(ar)
+      if (stl) setSettlements(stl)
+    } else if (meData) {
+      // Agents see only their own settlement — never master settings.
+      const mine = await safe(fetchSettlement(meData.id))
+      if (mine) setMySettlement(mine)
+    }
     setLoaded(true)
   }, [user])
 
@@ -610,18 +981,129 @@ export function Admin() {
         password,
         name: name.trim() || undefined,
         initialBalance: init,
+        role: createRole,
+        parentId: createRole === 'user' && createParentId ? createParentId : undefined,
+        commissionPct: createRole === 'agent' ? Number(createCommission) : undefined,
+        creditLimit: createRole === 'agent' ? Number(createCreditLimit) : undefined,
       })
-      setActionMsg(`User created: ${created.email} (${created.balance} demo credits).`)
+      setActionMsg(`${createRole === 'agent' ? 'Agent' : 'User'} created: ${created.email} (${created.balance} demo credits).`)
       setEmail('')
       setPassword('')
       setName('')
       setInitialBalance('0')
+      setCreateParentId('')
       await load()
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not create user.')
     } finally {
       setCreating(false)
     }
+  }
+
+  const submitCreateAgent = async (e: FormEvent) => {
+    e.preventDefault()
+    setActionMsg(null)
+    setActionError(null)
+    if (agentPassword.length < 6) {
+      setActionError('Password must be at least 6 characters.')
+      return
+    }
+    const comm = Number(agentCommission)
+    const limit = Number(agentCreditLimit)
+    if (!Number.isFinite(comm) || comm < 0 || comm > 90) {
+      setActionError('Commission must be 0–90%.')
+      return
+    }
+    if (!Number.isFinite(limit) || limit < 0) {
+      setActionError('Credit limit must be 0 or more.')
+      return
+    }
+    setCreatingAgent(true)
+    try {
+      const { user: created } = await createAgent({
+        email: agentEmail.trim(),
+        password: agentPassword,
+        name: agentName.trim() || undefined,
+        commissionPct: comm,
+        creditLimit: limit,
+      })
+      setActionMsg(`Agent created: ${created.email} — ${comm}% commission, ${limit.toLocaleString('en-US')} credit limit.`)
+      setAgentEmail('')
+      setAgentPassword('')
+      setAgentName('')
+      setAgentCommission('20')
+      setAgentCreditLimit('50000')
+      await load()
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not create agent.')
+    } finally {
+      setCreatingAgent(false)
+    }
+  }
+
+  const submitCreatePlayer = async (e: FormEvent) => {
+    e.preventDefault()
+    setActionMsg(null)
+    setActionError(null)
+    if (playerPassword.length < 6) {
+      setActionError('Password must be at least 6 characters.')
+      return
+    }
+    const init = Number(playerBalance)
+    if (!Number.isFinite(init) || init < 0 || init > 100000) {
+      setActionError('Initial credits must be between 0 and 100,000.')
+      return
+    }
+    setCreatingPlayer(true)
+    try {
+      const { user: created } = await createUser({
+        email: playerEmail.trim(),
+        password: playerPassword,
+        name: playerName.trim() || undefined,
+        initialBalance: init,
+        role: 'user',
+        parentId: isMaster && playerParentId ? playerParentId : undefined,
+      })
+      setActionMsg(`Player created: ${created.email} (${created.balance} demo credits).`)
+      setPlayerEmail('')
+      setPlayerPassword('')
+      setPlayerName('')
+      setPlayerBalance('0')
+      setPlayerParentId('')
+      await load()
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not create player.')
+    } finally {
+      setCreatingPlayer(false)
+    }
+  }
+
+  const submitSettleBet = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!settleBetId) return
+    const id = settleBetId
+    setSettleBetId(null)
+    await runAction(
+      () => manualSettleBet(id, settleBetResult).then(() => undefined),
+      `Bet settled manually as ${settleBetResult}.`,
+    )
+  }
+
+  const submitCorrectBet = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!correctBetId) return
+    const id = correctBetId
+    const reason = correctBetReason.trim()
+    if (!reason) {
+      setActionError('A reason is required to correct a settled bet.')
+      return
+    }
+    setCorrectBetId(null)
+    setCorrectBetReason('')
+    await runAction(
+      () => correctBet(id, { result: correctBetResult, reason }).then(() => undefined),
+      `Bet corrected to ${correctBetResult} — a reversing commission entry was posted.`,
+    )
   }
 
   const submitVoidBet = async (e: FormEvent) => {
@@ -699,7 +1181,10 @@ export function Admin() {
     const minStake = Number(fMinStake)
     const maxStake = Number(fMaxStake)
     const siteMax = Number(fSiteMaxStake)
-    if ([commission, minStake, maxStake, siteMax].some((n) => !Number.isFinite(n) || n < 0)) {
+    const commissionCeiling = Number(fCommissionCeiling)
+    const liabilityCeiling = Number(fLiabilityCeiling)
+    const siteMaxWin = Number(fSiteMaxWin)
+    if ([commission, minStake, maxStake, siteMax, commissionCeiling, liabilityCeiling, siteMaxWin].some((n) => !Number.isFinite(n) || n < 0)) {
       setSettingsSaved('All numeric settings must be 0 or more.')
       return
     }
@@ -711,6 +1196,9 @@ export function Admin() {
       await updateAdminSetting('minStake', minStake)
       await updateAdminSetting('maxStake', maxStake)
       await updateAdminSetting('siteMaxStake', siteMax)
+      await updateAdminSetting('commissionCeiling', commissionCeiling)
+      await updateAdminSetting('liabilityCeiling', liabilityCeiling)
+      await updateAdminSetting('siteMaxWin', siteMaxWin)
       await updateAdminSetting('maintenanceMode', fMaintenance)
       await updateAdminSetting('announcement', fAnnouncement)
       setSettingsSaved('Settings saved.')
@@ -755,15 +1243,24 @@ export function Admin() {
     )
   }
 
-  if (user.role !== 'admin') {
+  if (user.role !== 'admin' && user.role !== 'agent') {
     return (
       <div>
         <DemoBanner />
         <h1 className="section-title" style={{ marginTop: 4 }}>Admin panel</h1>
-        <ErrorBox message="Access denied — this page is for admins only." />
+        <ErrorBox message="Access denied — this page is for the master admin and agents only." />
       </div>
     )
   }
+
+  const isMaster = user.role === 'admin'
+  const isAgent = user.role === 'agent'
+  const sections = isMaster ? MASTER_SECTIONS : AGENT_SECTIONS
+  const shownSettlement: Settlement | null = isAgent
+    ? mySettlement
+    : settlementAgentId
+      ? (settlements.find((s) => s.agentId === settlementAgentId) ?? null)
+      : (settlements[0] ?? null)
 
   const statNum = (key: string): number | undefined => {
     const v = stats?.[key]
@@ -804,7 +1301,7 @@ export function Admin() {
       <DemoBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Admin panel</h1>
       <p className="muted" style={{ margin: '0 2px 12px' }}>
-        Signed in as {user.email}. All amounts are virtual demo credits.
+        Signed in as {user.email} ({isMaster ? 'Master Admin' : `Agent${me ? ` · ${me.commissionPct}% commission · ${me.remainingCredit?.toLocaleString('en-US') ?? '—'} remaining credit` : ''}`}). All amounts are virtual demo credits.
       </p>
 
       {error && <ErrorBox message={error} />}
@@ -815,7 +1312,7 @@ export function Admin() {
       {loaded && (
         <div className="admin-layout">
           <nav className="admin-nav" aria-label="Admin sections">
-            {SECTIONS.map((s) => (
+            {sections.map((s) => (
               <button
                 key={s.id}
                 type="button"
@@ -882,6 +1379,92 @@ export function Admin() {
                   </div>
                 )}
 
+                <h2 className="section-title">Today&apos;s book</h2>
+                {!dashboard ? (
+                  <div className="card muted">Today&apos;s book is loading.</div>
+                ) : (
+                  <>
+                    <div className="stat-grid">
+                      <div className="stat-card"><div className="k">Turnover today</div><div className="v">{fmt(dashboard.turnoverToday)}</div></div>
+                      <div className="stat-card"><div className="k">Bets placed today</div><div className="v">{fmt(dashboard.betsPlaced)}</div></div>
+                      <div className="stat-card"><div className="k">Potential payout (open)</div><div className="v">{fmt(dashboard.potentialPayout)}</div></div>
+                      <div className="stat-card"><div className="k">Open liability</div><div className="v">{fmt(dashboard.openLiability)}</div></div>
+                      <div className="stat-card"><div className="k">Liability — live</div><div className="v">{fmt(dashboard.liabilityLive)}</div></div>
+                      <div className="stat-card"><div className="k">Liability — pre-match</div><div className="v">{fmt(dashboard.liabilityPreMatch)}</div></div>
+                      <div className="stat-card"><div className="k">GGR today</div><div className="v">{fmt(dashboard.ggrToday)}</div></div>
+                      <div className="stat-card"><div className="k">Unsettled but finished</div><div className="v">{fmt(dashboard.unsettledFinished)}</div></div>
+                    </div>
+                    <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>7-day trend</h3>
+                    <div className="table-wrap card">
+                      <table className="data-table">
+                        <thead><tr><th>Date</th><th>Turnover</th><th>GGR</th><th>Bets</th></tr></thead>
+                        <tbody>
+                          {dashboard.trend.map((d) => (
+                            <tr key={d.date}><td>{d.date}</td><td>{fmt(d.turnover)}</td><td>{fmt(d.ggr)}</td><td>{d.bets}</td></tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', marginTop: 12 }}>
+                      <div>
+                        <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>Top markets (7 days)</h3>
+                        {dashboard.topMarkets.length === 0 ? (
+                          <div className="card muted">No market turnover yet.</div>
+                        ) : (
+                          <div className="table-wrap card">
+                            <table className="data-table">
+                              <thead><tr><th>Market</th><th>Bets</th><th>Turnover</th></tr></thead>
+                              <tbody>
+                                {dashboard.topMarkets.map((m) => (
+                                  <tr key={m.market}><td>{m.market}</td><td>{m.bets}</td><td>{fmt(m.turnover)}</td></tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>Top players today</h3>
+                        {dashboard.topPlayers.length === 0 ? (
+                          <div className="card muted">No bets placed today yet.</div>
+                        ) : (
+                          <div className="table-wrap card">
+                            <table className="data-table">
+                              <thead><tr><th>Player</th><th>Bets</th><th>Turnover</th></tr></thead>
+                              <tbody>
+                                {dashboard.topPlayers.map((p) => (
+                                  <tr key={p.email}><td>{p.email}</td><td>{p.bets}</td><td>{fmt(p.turnover)}</td></tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Agent leaderboard</h3>
+                    {dashboard.leaderboard.length === 0 ? (
+                      <div className="card muted">No agents yet.</div>
+                    ) : (
+                      <div className="table-wrap card">
+                        <table className="data-table">
+                          <thead><tr><th>Agent</th><th>Players</th><th>Turnover</th><th>GGR</th><th>Commission</th></tr></thead>
+                          <tbody>
+                            {dashboard.leaderboard.map((a) => (
+                              <tr key={a.agentId}>
+                                <td>{a.agentEmail}</td>
+                                <td>{a.playersCount}</td>
+                                <td>{fmt(a.turnover)}</td>
+                                <td>{fmt(a.ggr)}</td>
+                                <td>{fmt(a.commissionEarned)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                )}
+
                 <div className="card">
                   <strong>Live matches</strong>
                   <p className="muted small" style={{ margin: '4px 0 0' }}>{liveNote}</p>
@@ -915,6 +1498,173 @@ export function Admin() {
               </div>
             )}
 
+            {/* ---------------- Agents (master only) ---------------- */}
+            {section === 'agents' && isMaster && (
+              <div>
+                <h2 className="section-title" style={{ marginTop: 0 }}>Create agent</h2>
+                <form className="card" onSubmit={submitCreateAgent}>
+                  <div className="field">
+                    <Label htmlFor="ag-email">Email</Label>
+                    <Input id="ag-email" type="email" value={agentEmail} onChange={(e) => setAgentEmail(e.target.value)} required placeholder="agent@example.com" />
+                  </div>
+                  <div className="field">
+                    <Label htmlFor="ag-password">Password (min 6 characters)</Label>
+                    <Input id="ag-password" type="password" value={agentPassword} onChange={(e) => setAgentPassword(e.target.value)} required minLength={6} placeholder="At least 6 characters" />
+                  </div>
+                  <div className="field">
+                    <Label htmlFor="ag-name">Name (optional)</Label>
+                    <Input id="ag-name" type="text" value={agentName} onChange={(e) => setAgentName(e.target.value)} placeholder="Full name" />
+                  </div>
+                  <div className="field">
+                    <Label htmlFor="ag-commission">Commission % (max {settings?.commissionCeiling ?? 50}%)</Label>
+                    <Input id="ag-commission" type="number" min={0} max={90} step={0.5} value={agentCommission} onChange={(e) => setAgentCommission(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <Label htmlFor="ag-credit">Credit limit (demo credits)</Label>
+                    <Input id="ag-credit" type="number" min={0} value={agentCreditLimit} onChange={(e) => setAgentCreditLimit(e.target.value)} />
+                  </div>
+                  <Button type="submit" disabled={creatingAgent}>
+                    {creatingAgent ? 'Creating…' : 'Create agent'}
+                  </Button>
+                  <p className="muted small" style={{ margin: '8px 0 0' }}>
+                    The agent&apos;s commission can never exceed the ceiling, and its credit can never exceed what the master allows. Both are enforced by the backend.
+                  </p>
+                </form>
+
+                <h2 className="section-title">Agents ({agentsList.length})</h2>
+                {agentsList.length === 0 ? (
+                  <div className="card muted">No agents yet — create one above.</div>
+                ) : (
+                  <div className="table-wrap card">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Agent</th>
+                          <th>Players</th>
+                          <th>Credit (used / limit)</th>
+                          <th>Balance</th>
+                          <th>Turnover</th>
+                          <th>Open exposure</th>
+                          <th>GGR</th>
+                          <th>Commission</th>
+                          <th>Status</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {agentsList.map((a) => (
+                          <tr key={a.id} className="admin-row-click" onClick={() => setDetailAgentId(a.id)}>
+                            <td>
+                              <strong>{a.name}</strong>
+                              <br />
+                              <span className="muted small">{a.email}</span>
+                            </td>
+                            <td>{a.playersCount}</td>
+                            <td>{fmt(a.creditUsed)} / {fmt(a.creditLimit)}</td>
+                            <td>{fmt(a.balance)}</td>
+                            <td>{fmt(a.turnover)}</td>
+                            <td>{fmt(a.openExposure)}</td>
+                            <td>{fmt(a.ggr)}</td>
+                            <td>{a.commissionPct}% · {fmt(a.commissionEarned)}</td>
+                            <td>{a.blocked ? <Badge variant="destructive">Blocked</Badge> : <Badge variant="outline">Active</Badge>}</td>
+                            <td onClick={(e) => e.stopPropagation()}>
+                              <Button size="sm" variant="outline" type="button" onClick={() => setDetailAgentId(a.id)}>
+                                Details
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <p className="muted small">Tap a row for the agent&apos;s players, bets, exposure per event, settlement, credit and limits. Blocking an agent freezes its whole downline instantly.</p>
+              </div>
+            )}
+
+            {/* ---------------- Players (scoped to the viewer's downline) ---------------- */}
+            {section === 'players' && (
+              <div>
+                <h2 className="section-title" style={{ marginTop: 0 }}>Create player</h2>
+                <form className="card" onSubmit={submitCreatePlayer}>
+                  <div className="field">
+                    <Label htmlFor="pl-email">Email</Label>
+                    <Input id="pl-email" type="email" value={playerEmail} onChange={(e) => setPlayerEmail(e.target.value)} required placeholder="player@example.com" />
+                  </div>
+                  <div className="field">
+                    <Label htmlFor="pl-password">Password (min 6 characters)</Label>
+                    <Input id="pl-password" type="password" value={playerPassword} onChange={(e) => setPlayerPassword(e.target.value)} required minLength={6} placeholder="At least 6 characters" />
+                  </div>
+                  <div className="field">
+                    <Label htmlFor="pl-name">Name (optional)</Label>
+                    <Input id="pl-name" type="text" value={playerName} onChange={(e) => setPlayerName(e.target.value)} placeholder="Full name" />
+                  </div>
+                  <div className="field">
+                    <Label htmlFor="pl-balance">Initial credits (0 – 100,000)</Label>
+                    <Input id="pl-balance" type="number" min={0} max={100000} value={playerBalance} onChange={(e) => setPlayerBalance(e.target.value)} />
+                  </div>
+                  {isMaster && (
+                    <div className="field">
+                      <Label htmlFor="pl-agent">Owning agent</Label>
+                      <select id="pl-agent" value={playerParentId} onChange={(e) => setPlayerParentId(e.target.value)}>
+                        <option value="">Master admin (no agent)</option>
+                        {agentsList.map((a) => (
+                          <option key={a.id} value={a.id}>{a.email}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {isAgent && (
+                    <p className="muted small">The player will be created under you ({user.email}). Initial credits come out of your remaining credit.</p>
+                  )}
+                  <Button type="submit" disabled={creatingPlayer}>
+                    {creatingPlayer ? 'Creating…' : 'Create player'}
+                  </Button>
+                </form>
+
+                <h2 className="section-title">Players ({players.length})</h2>
+                {players.length === 0 ? (
+                  <div className="card muted">No players in your downline yet.</div>
+                ) : (
+                  <div className="table-wrap card">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Player</th>
+                          <th>Agent</th>
+                          <th>Balance</th>
+                          <th>Open exposure</th>
+                          <th>Status</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {players.map((p) => (
+                          <tr key={p.id} className="admin-row-click" onClick={() => setDetailUser(p)}>
+                            <td>
+                              <strong>{p.name}</strong>
+                              <br />
+                              <span className="muted small">{p.email}</span>
+                            </td>
+                            <td>{p.agentEmail ?? '—'}</td>
+                            <td>{fmt(p.balance)}</td>
+                            <td>{fmt(p.openExposure)} ({p.openBets} bets)</td>
+                            <td>{p.blocked ? <Badge variant="destructive">Blocked</Badge> : <Badge variant="outline">Active</Badge>}</td>
+                            <td onClick={(e) => e.stopPropagation()}>
+                              <Button size="sm" variant="outline" type="button" onClick={() => setDetailUser(p)}>
+                                Details
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <p className="muted small">Tap a row for balance, exposure, limits (max stake / max win), bet history and transactions.</p>
+              </div>
+            )}
+
             {/* ---------------- Users ---------------- */}
             {section === 'users' && (
               <div>
@@ -936,6 +1686,40 @@ export function Admin() {
                     <Label htmlFor="cu-balance">Initial credits (0 – 100,000)</Label>
                     <Input id="cu-balance" type="number" min={0} max={100000} value={initialBalance} onChange={(e) => setInitialBalance(e.target.value)} />
                   </div>
+                  {isMaster && (
+                    <>
+                      <div className="field">
+                        <Label htmlFor="cu-role">Role</Label>
+                        <select id="cu-role" value={createRole} onChange={(e) => setCreateRole(e.target.value as 'user' | 'agent')}>
+                          <option value="user">Player</option>
+                          <option value="agent">Agent</option>
+                        </select>
+                      </div>
+                      {createRole === 'user' && (
+                        <div className="field">
+                          <Label htmlFor="cu-parent">Owning agent (optional)</Label>
+                          <select id="cu-parent" value={createParentId} onChange={(e) => setCreateParentId(e.target.value)}>
+                            <option value="">Master admin (no agent)</option>
+                            {agentsList.map((a) => (
+                              <option key={a.id} value={a.id}>{a.email}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                      {createRole === 'agent' && (
+                        <>
+                          <div className="field">
+                            <Label htmlFor="cu-commission">Commission % (max {settings?.commissionCeiling ?? 50}%)</Label>
+                            <Input id="cu-commission" type="number" min={0} max={90} step={0.5} value={createCommission} onChange={(e) => setCreateCommission(e.target.value)} />
+                          </div>
+                          <div className="field">
+                            <Label htmlFor="cu-credit">Credit limit (demo credits)</Label>
+                            <Input id="cu-credit" type="number" min={0} value={createCreditLimit} onChange={(e) => setCreateCreditLimit(e.target.value)} />
+                          </div>
+                        </>
+                      )}
+                    </>
+                  )}
                   <Button type="submit" disabled={creating}>
                     {creating ? 'Creating…' : 'Create user'}
                   </Button>
@@ -1042,8 +1826,20 @@ export function Admin() {
                             <td>{fmtDate(b.created_at)}</td>
                             <td>
                               {isOpenBet(b) && (
-                                <Button size="sm" variant="outline" type="button" onClick={() => { setVoidBetId(b.id); setVoidReason('') }}>
-                                  Void
+                                <>
+                                  <Button size="sm" variant="outline" type="button" onClick={() => { setVoidBetId(b.id); setVoidReason('') }}>
+                                    Void
+                                  </Button>{' '}
+                                  {isMaster && (
+                                    <Button size="sm" type="button" onClick={() => { setSettleBetId(b.id); setSettleBetResult('won') }}>
+                                      Settle
+                                    </Button>
+                                  )}
+                                </>
+                              )}
+                              {!isOpenBet(b) && isMaster && (b.status === 'won' || b.status === 'lost') && (
+                                <Button size="sm" variant="outline" type="button" onClick={() => { setCorrectBetId(b.id); setCorrectBetResult(b.status === 'won' ? 'lost' : 'won'); setCorrectBetReason('') }}>
+                                  Correct
                                 </Button>
                               )}
                             </td>
@@ -1214,6 +2010,105 @@ export function Admin() {
                     </table>
                   </div>
                 )}
+
+                {risk && (
+                  <>
+                    <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Liability ceiling</h3>
+                    <div className="card">
+                      Ceiling: {fmt(risk.liabilityCeiling)} demo credits · Total open exposure: {fmt(risk.totalExposure)}
+                      {risk.liabilityBreached && <p style={{ color: '#f87171', fontWeight: 700, margin: '6px 0 0' }}>Liability ceiling breached — suspend markets or cut limits.</p>}
+                      {!risk.liabilityBreached && risk.liabilityWarning && <p style={{ color: '#fbbf24', fontWeight: 700, margin: '6px 0 0' }}>Warning: open exposure is at 80% or more of the ceiling.</p>}
+                      {!risk.liabilityWarning && <p className="muted small" style={{ margin: '6px 0 0' }}>Exposure is within the ceiling.</p>}
+                    </div>
+                    <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Top selections — what they are all backing</h3>
+                    {risk.topSelections.length === 0 ? (
+                      <div className="card muted">No open selections right now.</div>
+                    ) : (
+                      <div className="table-wrap card">
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Event / Market</th>
+                              <th>Selection</th>
+                              <th>Bets</th>
+                              <th>Stake</th>
+                              <th>Potential payout</th>
+                              <th>Net exposure</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {risk.topSelections.map((s, i) => (
+                              <tr key={`${s.eventId}-${s.market}-${s.selection}-${i}`}>
+                                <td>
+                                  <strong>{s.eventLabel}</strong>
+                                  <br />
+                                  <span className="muted small">{s.market}</span>
+                                </td>
+                                <td>{s.selection}</td>
+                                <td>{s.bets}</td>
+                                <td>{fmt(s.stake)}</td>
+                                <td>{fmt(s.potentialPayout)}</td>
+                                <td>{fmt(s.netExposure)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Exposure per agent</h3>
+                    {risk.perAgent.length === 0 ? (
+                      <div className="card muted">No agents yet.</div>
+                    ) : (
+                      <div className="table-wrap card">
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Agent</th>
+                              <th>Open bets</th>
+                              <th>Open stake</th>
+                              <th>Exposure</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {risk.perAgent.map((a) => (
+                              <tr key={a.agentId}>
+                                <td>{a.agentEmail}</td>
+                                <td>{a.openBets}</td>
+                                <td>{fmt(a.openStake)}</td>
+                                <td>{fmt(a.exposure)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Unsettled but finished ({risk.unsettledFinished.length})</h3>
+                    {risk.unsettledFinished.length === 0 ? (
+                      <div className="card muted">Nothing left unpaid — every finished event is settled.</div>
+                    ) : (
+                      <div className="table-wrap card">
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Event</th>
+                              <th>Open bets</th>
+                              <th>Open stake</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {risk.unsettledFinished.map((q) => (
+                              <tr key={q.eventId}>
+                                <td>{q.label}</td>
+                                <td>{q.openBets}</td>
+                                <td>{fmt(q.openStake)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             )}
 
@@ -1243,6 +2138,7 @@ export function Admin() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                         <div>
                           <strong>{r.userEmail}</strong>
+                          {r.agentEmail && <div className="muted small">Agent: {r.agentEmail}</div>}
                           <div className="muted small">
                             Requested {fmtDate(r.createdAt)}
                             {r.decidedAt ? ` · decided ${fmtDate(r.decidedAt)}${r.decidedBy ? ` by ${r.decidedBy}` : ''}` : ''}
@@ -1492,6 +2388,180 @@ export function Admin() {
                     </table>
                   </div>
                 )}
+                {isMaster && (
+                  <>
+                    <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Per-agent P&amp;L (current week)</h3>
+                    {agentReports.length === 0 ? (
+                      <div className="card muted">No agents yet.</div>
+                    ) : (
+                      <div className="table-wrap card">
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Agent</th>
+                              <th>Players</th>
+                              <th>Turnover</th>
+                              <th>GGR</th>
+                              <th>Rate</th>
+                              <th>Commission</th>
+                              <th>Master override</th>
+                              <th>Open exposure</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {agentReports.map((a) => (
+                              <tr key={a.agentId}>
+                                <td>{a.agentEmail}</td>
+                                <td>{a.playersCount}</td>
+                                <td>{fmt(a.turnover)}</td>
+                                <td>{fmt(a.ggr)}</td>
+                                <td>{a.commissionPct}%</td>
+                                <td>{fmt(a.commissionEarned)}</td>
+                                <td>{fmt(a.masterOverride)}</td>
+                                <td>{fmt(a.openExposure)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* ---------------- Settlements ---------------- */}
+            {section === 'settlements' && (
+              <div>
+                <h2 className="section-title" style={{ marginTop: 0 }}>
+                  {isAgent ? 'My weekly settlement' : 'Weekly settlements (differential commission)'}
+                </h2>
+                <p className="muted small">
+                  Each agent earns its own rate on its downline&apos;s settled GGR; the master earns the
+                  difference between its rate and the agent&apos;s rate. Computed from settled bets only,
+                  rounded once at the period total. Corrections post reversing entries — history is never edited.
+                </p>
+                {isMaster && settlements.length > 0 && (
+                  <div className="field">
+                    <Label htmlFor="stl-agent">Agent</Label>
+                    <select
+                      id="stl-agent"
+                      value={settlementAgentId || settlements[0]?.agentId || ''}
+                      onChange={(e) => setSettlementAgentId(e.target.value)}
+                    >
+                      {settlements.map((s) => (
+                        <option key={s.agentId} value={s.agentId}>{s.agentEmail}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {!shownSettlement ? (
+                  <div className="card muted">No settlement to show yet — create an agent first.</div>
+                ) : (
+                  <>
+                    <div className="stat-grid">
+                      <div className="stat-card"><div className="k">Agent</div><div className="v" style={{ fontSize: 15, overflowWrap: 'anywhere' }}>{shownSettlement.agentEmail}</div></div>
+                      <div className="stat-card"><div className="k">Period (ISO week)</div><div className="v">{shownSettlement.period}</div></div>
+                      <div className="stat-card"><div className="k">Turnover</div><div className="v">{fmt(shownSettlement.turnover)}</div></div>
+                      <div className="stat-card"><div className="k">GGR</div><div className="v">{fmt(shownSettlement.ggr)}</div></div>
+                      <div className="stat-card"><div className="k">Settled bets</div><div className="v">{fmt(shownSettlement.settledBets)}</div></div>
+                      <div className="stat-card"><div className="k">Rate</div><div className="v">{shownSettlement.rate}%</div></div>
+                      <div className="stat-card"><div className="k">Commission earned</div><div className="v">{fmt(shownSettlement.commission)}</div></div>
+                      <div className="stat-card"><div className="k">Balance carried forward</div><div className="v">{fmt(shownSettlement.balanceCarriedForward)}</div></div>
+                      <div className="stat-card"><div className="k">Master override</div><div className="v">{fmt(shownSettlement.masterOverride)}</div></div>
+                      <div className="stat-card"><div className="k">Generated</div><div className="v">{shownSettlement.generated ? `Yes${shownSettlement.generatedAt ? ` · ${fmtDate(shownSettlement.generatedAt)}` : ''}` : 'Not yet'}</div></div>
+                    </div>
+                    <div className="admin-row-actions" style={{ marginTop: 10 }}>
+                      {isMaster && (
+                        <Button
+                          size="sm"
+                          type="button"
+                          onClick={() => void runAction(
+                            () => generateSettlement(shownSettlement.agentId, shownSettlement.period).then((s) => { setSettlements((prev) => prev.map((x) => (x.agentId === s.agentId ? s : x))) }),
+                            `Settlement generated for ${shownSettlement.agentEmail} (${shownSettlement.period}).`,
+                          )}
+                        >
+                          {shownSettlement.generated ? 'Regenerate settlement' : 'Generate settlement'}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        type="button"
+                        onClick={() => void runAction(
+                          () => downloadSettlementCsv(shownSettlement.agentId, shownSettlement.period),
+                          `Settlement CSV downloaded for ${shownSettlement.agentEmail}.`,
+                        )}
+                      >
+                        Export CSV
+                      </Button>
+                    </div>
+                    {shownSettlement.entries && shownSettlement.entries.length > 0 && (
+                      <>
+                        <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Commission ledger entries</h3>
+                        <div className="table-wrap card">
+                          <table className="data-table">
+                            <thead>
+                              <tr>
+                                <th>Kind</th>
+                                <th>GGR</th>
+                                <th>Rate</th>
+                                <th>Amount</th>
+                                <th>Note</th>
+                                <th>Date</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {shownSettlement.entries.map((en) => (
+                                <tr key={en.id}>
+                                  <td>{en.kind}</td>
+                                  <td>{fmt(en.ggr)}</td>
+                                  <td>{en.rate}%</td>
+                                  <td>{fmt(en.amount)}</td>
+                                  <td>{en.note ?? ''}</td>
+                                  <td>{fmtDate(en.createdAt)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
+                    {isMaster && settlements.length > 1 && (
+                      <>
+                        <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>All agents — current week</h3>
+                        <div className="table-wrap card">
+                          <table className="data-table">
+                            <thead>
+                              <tr>
+                                <th>Agent</th>
+                                <th>Turnover</th>
+                                <th>GGR</th>
+                                <th>Rate</th>
+                                <th>Commission</th>
+                                <th>Carried forward</th>
+                                <th>Generated</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {settlements.map((s) => (
+                                <tr key={s.agentId} className="admin-row-click" onClick={() => setSettlementAgentId(s.agentId)}>
+                                  <td>{s.agentEmail}</td>
+                                  <td>{fmt(s.turnover)}</td>
+                                  <td>{fmt(s.ggr)}</td>
+                                  <td>{s.rate}%</td>
+                                  <td>{fmt(s.commission)}</td>
+                                  <td>{fmt(s.balanceCarriedForward)}</td>
+                                  <td>{s.generated ? 'Yes' : 'No'}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
               </div>
             )}
 
@@ -1518,6 +2588,18 @@ export function Admin() {
                   <div className="field">
                     <Label htmlFor="set-sitemax">Site max stake (demo credits)</Label>
                     <Input id="set-sitemax" type="number" min={0} value={fSiteMaxStake} onChange={(e) => setFSiteMaxStake(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <Label htmlFor="set-commission-ceiling">Commission ceiling % (max agent rate)</Label>
+                    <Input id="set-commission-ceiling" type="number" min={0} max={90} step={1} value={fCommissionCeiling} onChange={(e) => setFCommissionCeiling(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <Label htmlFor="set-liability">Liability ceiling (demo credits — warns at 80%)</Label>
+                    <Input id="set-liability" type="number" min={0} value={fLiabilityCeiling} onChange={(e) => setFLiabilityCeiling(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <Label htmlFor="set-sitemaxwin">Site max win per bet (demo credits)</Label>
+                    <Input id="set-sitemaxwin" type="number" min={0} value={fSiteMaxWin} onChange={(e) => setFSiteMaxWin(e.target.value)} />
                   </div>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, fontWeight: 600 }}>
                     <input type="checkbox" checked={fMaintenance} onChange={(e) => setFMaintenance(e.target.checked)} style={{ width: 20, height: 20 }} />
@@ -1575,6 +2657,64 @@ export function Admin() {
 
       {/* User detail dialog */}
       <UserDetailDialog user={detailUser} onClose={() => setDetailUser(null)} onSaved={() => void load()} />
+
+      {/* Agent detail dialog */}
+      <AgentDetailDialog agentId={detailAgentId} onClose={() => { setDetailAgentId(null); void load() }} onAction={runAction} />
+
+      {/* Manual settle bet dialog */}
+      <Dialog open={settleBetId !== null} onOpenChange={(open) => { if (!open) setSettleBetId(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Settle bet manually</DialogTitle>
+            <DialogDescription>Settle this open bet when the feed cannot settle it. The result is audit-logged.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitSettleBet}>
+            <div className="field">
+              <Label htmlFor="settle-bet-result">Result</Label>
+              <select id="settle-bet-result" value={settleBetResult} onChange={(e) => setSettleBetResult(e.target.value as 'won' | 'lost' | 'void')}>
+                <option value="won">Won (pay the potential return)</option>
+                <option value="lost">Lost (stake kept)</option>
+                <option value="void">Void (refund the stake)</option>
+              </select>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" type="button" onClick={() => setSettleBetId(null)}>Cancel</Button>
+              <Button type="submit">Settle bet</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Correct settled bet dialog */}
+      <Dialog open={correctBetId !== null} onOpenChange={(open) => { if (!open) { setCorrectBetId(null); setCorrectBetReason('') } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Correct a settled bet</DialogTitle>
+            <DialogDescription>
+              Changes the result and adjusts the balance by the difference. If a settlement was already
+              generated for that week, a reversing commission entry is posted — history is never edited.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitCorrectBet}>
+            <div className="field">
+              <Label htmlFor="correct-bet-result">Corrected result</Label>
+              <select id="correct-bet-result" value={correctBetResult} onChange={(e) => setCorrectBetResult(e.target.value as 'won' | 'lost' | 'void')}>
+                <option value="won">Won</option>
+                <option value="lost">Lost</option>
+                <option value="void">Void</option>
+              </select>
+            </div>
+            <div className="field">
+              <Label htmlFor="correct-bet-reason">Reason (required)</Label>
+              <Input id="correct-bet-reason" type="text" value={correctBetReason} onChange={(e) => setCorrectBetReason(e.target.value)} required placeholder="e.g. Wrong winner recorded" />
+            </div>
+            <DialogFooter>
+              <Button variant="outline" type="button" onClick={() => { setCorrectBetId(null); setCorrectBetReason('') }}>Cancel</Button>
+              <Button type="submit">Correct bet</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Void bet dialog */}
       <Dialog open={voidBetId !== null} onOpenChange={(open) => { if (!open) { setVoidBetId(null); setVoidReason('') } }}>

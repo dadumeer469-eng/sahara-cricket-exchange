@@ -948,6 +948,14 @@ input, select { font: inherit; }
   display: flex; align-items: center; background: var(--surface-alt);
   height: 28px;
 }
+/* Honest note under the fancy header when row names are unavailable:
+ * white surface like the rows (the page behind the canvas is navy). */
+.fancy-names-note {
+  background: var(--surface); color: var(--muted-ink);
+  font-size: 13px; font-weight: 400; line-height: 1.4;
+  margin: 0; padding: 8px 12px;
+  border-bottom: 1px solid var(--line-light);
+}
 .fancy-colhead-name { width: 56.92%; }
 .fancy-colhead {
   width: 21.54%; text-align: center;

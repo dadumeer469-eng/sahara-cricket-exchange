@@ -446,7 +446,7 @@ export function ScrapedMarketView({
               </div>
             )}
             {sFancy.some((m) => isOverlayRowName(m.name)) && (
-              <p className="muted small" style={{ margin: '6px 2px 0' }}>
+              <p className="fancy-names-note">
                 Row names unavailable from the live feed — rows are listed in feed order.
               </p>
             )}

@@ -61,7 +61,10 @@ export interface Market {
   kind: string
   status: 'open' | 'settled'
   line?: number
-  selections: Selection[]
+  // Settled markets arrive from the feed WITHOUT selections — never assume it exists.
+  selections?: Selection[]
+  result?: { actual?: number; winningSelection?: string }
+  settledAt?: string
 }
 
 export interface ScoreInnings {
@@ -165,15 +168,6 @@ export interface AdminStats {
   [key: string]: unknown
 }
 
-export interface DemoGame {
-  id?: string | number
-  name?: string
-  title?: string
-  gameName?: string
-  image?: string
-  [key: string]: unknown
-}
-
 // ---------- Auth ----------
 
 export async function login(email: string, password: string): Promise<{ accessToken: string; user: User }> {
@@ -254,16 +248,6 @@ export async function cancelOffer(offerId: string): Promise<unknown> {
   return request<unknown>(`/exchange/cancel/${encodeURIComponent(offerId)}`, { method: 'POST' })
 }
 
-// ---------- Demo games catalog (backend mocked catalog; may be unavailable) ----------
-
-export async function fetchDemoGames(): Promise<DemoGame[]> {
-  const data = await request<unknown>('/casino/allgameget', { method: 'POST', body: JSON.stringify({}) })
-  if (Array.isArray(data)) return data as DemoGame[]
-  const arr = (data as { games?: DemoGame[]; data?: DemoGame[] } | null)?.games ??
-    (data as { games?: DemoGame[]; data?: DemoGame[] } | null)?.data
-  return Array.isArray(arr) ? arr : []
-}
-
 // ---------- Admin ----------
 
 export async function fetchAdminStats(): Promise<AdminStats> {
@@ -320,6 +304,12 @@ export async function deleteUser(id: string): Promise<unknown> {
 }
 
 // ---------- Formatting helpers ----------
+
+// The feed sends some league names without punctuation, e.g. "Quaid e Azam Trophy
+// Gold 2026" — display the correct "Quaid-e-Azam" spelling. Unknown names pass through.
+export function formatLeagueName(name: string): string {
+  return name.replace(/Quaid e Azam/g, 'Quaid-e-Azam')
+}
 
 export function formatScore(score: CricketEvent['score']): string {
   if (!score) return ''

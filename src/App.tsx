@@ -3,7 +3,6 @@ import { AuthProvider } from './auth'
 import { Layout } from './components/Layout'
 import { Account } from './pages/Account'
 import { Admin } from './pages/Admin'
-import { Games } from './pages/Games'
 import { Home } from './pages/Home'
 import { InPlay } from './pages/InPlay'
 import { Login } from './pages/Login'
@@ -24,7 +23,6 @@ export default function App() {
             <Route path="/multi" element={<Multi />} />
             <Route path="/account" element={<Account />} />
             <Route path="/login" element={<Login />} />
-            <Route path="/games" element={<Games />} />
             <Route path="/admin" element={<Admin />} />
             <Route path="*" element={<Home />} />
           </Routes>

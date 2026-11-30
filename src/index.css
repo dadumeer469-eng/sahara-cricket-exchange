@@ -279,19 +279,17 @@ input, select { font: inherit; }
 .pin-btn.pinned { color: var(--yellow); }
 
 .live-strip {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 4px;
   margin-bottom: 6px;
 }
 .live-chip {
-  flex: none;
   background: #132c22;
   border: 1px solid #1f5c38;
   border-radius: 10px;
   padding: 10px 12px;
-  min-width: 220px;
+  min-width: 0;
   color: var(--text);
 }
 .live-chip:hover { text-decoration: none; border-color: var(--green); }
@@ -366,6 +364,9 @@ input, select { font: inherit; }
 .market-section .odds-table { border-radius: 0 0 10px 10px; }
 
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+/* Single-row scrollable tabs (Fancy Bet) — never wrap "Odd-Even" onto a second row. */
+.tabs-nowrap { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.tabs-nowrap .tab { flex: none; }
 .tab {
   background: var(--navy-700);
   color: var(--text);
@@ -466,28 +467,6 @@ input, select { font: inherit; }
   color: var(--text);
   border-radius: 6px;
   padding: 6px 8px;
-}
-
-/* ---------- Games ---------- */
-.game-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.game-tile {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 14px 10px;
-  text-align: center;
-}
-.game-tile .game-name { font-weight: 700; font-size: 14px; }
-.game-tile .game-note { color: var(--muted); font-size: 12px; margin-top: 4px; }
-.demo-tag {
-  display: inline-block;
-  background: var(--teal);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 800;
-  border-radius: 999px;
-  padding: 2px 8px;
-  margin-bottom: 6px;
 }
 
 /* ---------- Login / account ---------- */

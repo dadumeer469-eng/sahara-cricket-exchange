@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ApiError, fetchBook, fetchEvent, formatScore, placeOffer } from '../api'
+import { ApiError, fetchBook, fetchEvent, formatLeagueName, formatScore, placeOffer } from '../api'
 import type { CricketEvent, ExchangeBook, Market as EventMarket } from '../api'
 import { useAuth } from '../auth'
 import { DemoBanner, ErrorBox, Loading, triggerRefresh, useAutoRefresh } from '../components/Layout'
@@ -123,16 +123,18 @@ export function Market() {
     )
   }
 
+  const markets = event.markets ?? []
   const matchWinner =
-    event.markets.find((m) => m.kind === 'matchWinner' || m.name === 'Match Winner') ?? null
-  const fancyMarkets = event.markets.filter((m) => m !== matchWinner)
+    markets.find((m) => m.kind === 'matchWinner' || m.name === 'Match Winner') ?? null
+  const fancyMarkets = markets.filter((m) => m !== matchWinner)
   const isLive = event.live || event.status === 'live'
   const marketOpen = matchWinner ? matchWinner.status === 'open' : event.status !== 'finished'
 
-  const selections: string[] = [event.home, 'Draw', event.away]
+  // Rows come from the market's own selections — a T20 has no Draw, so never invent one.
+  const selections: string[] = matchWinner?.selections?.map((s) => s.name) ?? [event.home, event.away]
   const modelOddsFor = (sel: string): number | null => {
     if (book?.modelOdds && book.modelOdds[sel] !== undefined) return book.modelOdds[sel]
-    return matchWinner?.selections.find((s) => s.name === sel)?.odds ?? null
+    return matchWinner?.selections?.find((s) => s.name === sel)?.odds ?? null
   }
 
   const premiumVisible: Array<'All' | FancyCat> = [
@@ -158,7 +160,7 @@ export function Market() {
           {event.home} vs {event.away}
         </h1>
         <div className="meta">
-          {event.league ? `${event.league} · ` : ''}
+          {event.league ? `${formatLeagueName(event.league)} · ` : ''}
           {event.matchFormat ? `${event.matchFormat} · ` : ''}
           {event.statusText || event.status}
           {event.venue ? ` · ${event.venue}` : ''}
@@ -287,7 +289,7 @@ export function Market() {
           <span>Fancy Bet</span>
           <span className="sub">Odds only — no invented amounts</span>
         </div>
-        <div className="tabs" role="tablist" aria-label="Fancy categories">
+        <div className="tabs tabs-nowrap" role="tablist" aria-label="Fancy categories">
           {FANCY_TABS.map((t) => (
             <button
               key={t}
@@ -327,15 +329,22 @@ export function Market() {
           </div>
         )}
         {(fancyTab === 'All' || fancyTab === 'Fancy') &&
-          fancyShown.map((m) => {
-            const overSel = m.selections.find((s) => /^over/i.test(s.name))
-            const underSel = m.selections.find((s) => /^under/i.test(s.name))
+          fancyShown.map((m, idx) => {
+            // Settled markets arrive WITHOUT selections — guard before reading them.
+            const sels = m.selections ?? []
+            const overSel = sels.find((s) => /^over/i.test(s.name))
+            const underSel = sels.find((s) => /^under/i.test(s.name))
             const settled = m.status === 'settled'
             return (
-              <div className="fancy-row" key={m.name}>
+              <div className="fancy-row" key={`${m.name}-${idx}`}>
                 <div className="fancy-name">
                   {m.name}
                   {m.line !== undefined && <span className="line">Line {m.line}</span>}
+                  {settled && m.result?.winningSelection && (
+                    <span className="line">Result: {m.result.winningSelection}
+                      {m.result.actual !== undefined ? ` (actual ${m.result.actual})` : ''}
+                    </span>
+                  )}
                 </div>
                 {settled && <span className="settled-badge">Settled</span>}
                 <button

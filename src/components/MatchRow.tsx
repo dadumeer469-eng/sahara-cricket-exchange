@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { formatScore, formatStartTime } from '../api'
+import { formatLeagueName, formatScore, formatStartTime } from '../api'
 import type { CricketEvent } from '../api'
 
 interface MatchRowProps {
@@ -21,7 +21,7 @@ export function MatchRow({ event, pinned, onTogglePin }: MatchRowProps) {
           </Link>
         </div>
         <div className="match-meta">
-          {event.league ? `${event.league} · ` : ''}
+          {event.league ? `${formatLeagueName(event.league)} · ` : ''}
           {event.matchFormat ? `${event.matchFormat} · ` : ''}
           {score ? <span className="match-score">{score}</span> : event.statusText || event.status}
           {event.venue ? ` · ${event.venue}` : ''}

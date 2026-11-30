@@ -47,9 +47,11 @@ export function InPlay() {
     return 0
   })
 
-  const tickerText = live.length > 0
-    ? `Event: ${live[0].home} vs ${live[0].away} — live now`
-    : 'No live match right now — upcoming fixtures below.'
+  const tickerText = !loaded
+    ? 'Loading live matches…'
+    : live.length > 0
+      ? `Event: ${live[0].home} vs ${live[0].away} — live now`
+      : 'No live match right now — upcoming fixtures below.'
 
   return (
     <div>

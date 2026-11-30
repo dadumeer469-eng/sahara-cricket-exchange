@@ -183,6 +183,7 @@ export interface AdminStats {
 }
 
 import type { ScrapedSnapshot } from './scraped'
+import type { LiveAllItem } from './multisport'
 
 // ---------- Auth ----------
 
@@ -280,6 +281,21 @@ export async function fetchScrapedRate(key: string): Promise<ScrapedSnapshot | n
     return await request<ScrapedSnapshot>(`/api/scraped-rates/${encodeURIComponent(key)}`)
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null
+    throw e
+  }
+}
+
+// ---------- Multi-sport live feed (GET /sports/live-all) ----------
+
+// All live matches from the reference site — cricket, football, tennis and
+// anything else the scraper sees. 404 until the backend ships the route:
+// that is normal during the rollout, and the UI falls back to Crex cricket.
+export async function fetchLiveAll(): Promise<LiveAllItem[]> {
+  try {
+    const data = await request<unknown>('/sports/live-all')
+    return Array.isArray(data) ? (data as LiveAllItem[]) : []
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return []
     throw e
   }
 }

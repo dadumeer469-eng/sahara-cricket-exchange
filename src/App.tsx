@@ -8,6 +8,7 @@ import { InPlay } from './pages/InPlay'
 import { Login } from './pages/Login'
 import { Market } from './pages/Market'
 import { Multi } from './pages/Multi'
+import { ScrapedMarket } from './pages/ScrapedMarket'
 import { Sports } from './pages/Sports'
 
 export default function App() {
@@ -20,6 +21,7 @@ export default function App() {
             <Route path="/in-play" element={<InPlay />} />
             <Route path="/sports" element={<Sports />} />
             <Route path="/sports/market/:eventId" element={<Market />} />
+            <Route path="/market/scraped/:matchKey" element={<ScrapedMarket />} />
             <Route path="/multi" element={<Multi />} />
             <Route path="/account" element={<Account />} />
             <Route path="/login" element={<Login />} />

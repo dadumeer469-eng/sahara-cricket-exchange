@@ -1,20 +1,27 @@
 import { useCallback, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ApiError, fetchEvents, formatScore } from '../api'
+import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'
+import type { LiveAllItem } from '../multisport'
+import { groupMergedRows, mergeLiveRows, sportLabel } from '../multisport'
 import { DemoBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
-import { LiveStripSkeleton, MatchListSkeleton } from '../components/loading-skeletons'
+import { MatchListSkeleton } from '../components/loading-skeletons'
+import { LiveMatchRow } from '../components/LiveMatchRow'
 import { MatchRow } from '../components/MatchRow'
 
 export function Home() {
   const [events, setEvents] = useState<CricketEvent[]>([])
+  const [liveAll, setLiveAll] = useState<LiveAllItem[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
 
   const load = useCallback(async () => {
     try {
-      const data = await fetchEvents()
+      const [data, live] = await Promise.all([
+        fetchEvents(),
+        fetchLiveAll().catch(() => [] as LiveAllItem[]),
+      ])
       setEvents(data)
+      setLiveAll(live)
       setError(null)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not load matches. Check your connection and try again.')
@@ -25,7 +32,8 @@ export function Home() {
 
   useAutoRefresh(load)
 
-  const live = events.filter((e) => e.live || e.status === 'live')
+  const merged = mergeLiveRows(events, liveAll)
+  const sections = groupMergedRows(merged)
   const upcoming = events
     .filter((e) => e.status === 'upcoming')
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
@@ -36,33 +44,34 @@ export function Home() {
       <DemoBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Sahara Cricket Exchange</h1>
       <p className="muted" style={{ margin: '0 2px 12px' }}>
-        Cricket only. Live scores, match odds and fancy markets — all with virtual demo credits.
+        Live cricket, football and tennis — scores, match odds and fancy markets, all with virtual demo credits.
       </p>
 
       {error && <ErrorBox message={error} />}
       {!loaded && !error && (
         <>
           <h2 className="section-title">Live now</h2>
-          <LiveStripSkeleton />
+          <MatchListSkeleton rows={3} />
         </>
       )}
 
-      {loaded && live.length > 0 && (
+      {loaded && sections.length > 0 && (
         <>
           <h2 className="section-title">Live now</h2>
-          <div className="live-strip">
-            {live.map((e) => (
-              <Link key={e.id} className="live-chip" to={`/sports/market/${encodeURIComponent(e.id)}`}>
-                <span className="live-tag">● LIVE</span>
-                <div style={{ fontWeight: 800, marginTop: 4 }}>
-                  {e.home} vs {e.away}
-                </div>
-                <div className="small" style={{ marginTop: 2 }}>
-                  {formatScore(e.score) || e.statusText || e.league}
-                </div>
-              </Link>
-            ))}
-          </div>
+          {sections.map((section) => (
+            <div key={section.sport}>
+              <div className="sport-section-head">
+                {sportLabel(section.sport)}
+                <span className="count">{section.rows.length}</span>
+                <span className="live-count">● LIVE</span>
+              </div>
+              <div className="match-list">
+                {section.rows.map((row) => (
+                  <LiveMatchRow key={row.key} row={row} />
+                ))}
+              </div>
+            </div>
+          ))}
         </>
       )}
 

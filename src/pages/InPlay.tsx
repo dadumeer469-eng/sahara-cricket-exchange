@@ -1,20 +1,29 @@
 import { useCallback, useState } from 'react'
-import { ApiError, fetchEvents } from '../api'
+import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'
+import type { LiveAllItem } from '../multisport'
+import { groupMergedRows, mergeLiveRows, sportLabel } from '../multisport'
 import { DemoBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
+import { LiveMatchRow } from '../components/LiveMatchRow'
 import { MatchRow } from '../components/MatchRow'
 
 export function InPlay() {
   const [events, setEvents] = useState<CricketEvent[]>([])
+  const [liveAll, setLiveAll] = useState<LiveAllItem[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [pins, setPins] = useState<Set<string>>(new Set())
 
   const load = useCallback(async () => {
     try {
-      const data = await fetchEvents()
+      const [data, live] = await Promise.all([
+        fetchEvents(),
+        // 404s (route not shipped yet) as [] — the page still works on Crex.
+        fetchLiveAll().catch(() => [] as LiveAllItem[]),
+      ])
       setEvents(data)
+      setLiveAll(live)
       setError(null)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not load matches. Check your connection and try again.')
@@ -25,33 +34,32 @@ export function InPlay() {
 
   useAutoRefresh(load)
 
-  const togglePin = useCallback((id: string) => {
+  const togglePin = useCallback((key: string) => {
     setPins((prev) => {
       const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
       return next
     })
   }, [])
 
-  const live = events.filter((e) => e.live || e.status === 'live')
+  // MERGE, don't duplicate: a cricket match in both feeds is one row.
+  const merged = mergeLiveRows(events, liveAll)
+  const sections = groupMergedRows(merged)
+  const liveCount = merged.length
   const upcoming = events
     .filter((e) => e.status === 'upcoming')
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
-  const ordered = [
-    ...live,
-    ...upcoming,
-  ].sort((a, b) => {
+  const orderedUpcoming = [...upcoming].sort((a, b) => {
     const aPinned = pins.has(a.id) ? 0 : 1
     const bPinned = pins.has(b.id) ? 0 : 1
-    if (aPinned !== bPinned) return aPinned - bPinned
-    return 0
+    return aPinned - bPinned
   })
 
   const tickerText = !loaded
     ? 'Loading live matches…'
-    : live.length > 0
-      ? `Event: ${live[0].home} vs ${live[0].away} — live now`
+    : liveCount > 0
+      ? `Live now: ${merged[0].home} vs ${merged[0].away} — ${liveCount} live match${liveCount === 1 ? '' : 'es'} across ${sections.length} sport${sections.length === 1 ? '' : 's'}`
       : 'No live match right now — upcoming fixtures below.'
 
   return (
@@ -65,16 +73,49 @@ export function InPlay() {
       {error && <ErrorBox message={error} />}
       {!loaded && !error && <MatchListSkeleton rows={4} />}
 
-      {loaded && ordered.length === 0 && !error && (
-        <div className="card muted">No matches available right now.</div>
+      {loaded && liveCount === 0 && !error && (
+        <div className="card muted">No live matches right now. Upcoming fixtures are below.</div>
       )}
-      <div className="match-list">
-        {ordered.map((e) => (
-          <MatchRow key={e.id} event={e} pinned={pins.has(e.id)} onTogglePin={togglePin} />
-        ))}
-      </div>
+
+      {sections.map((section) => {
+        const rows = [...section.rows].sort((a, b) => {
+          const aPinned = pins.has(a.key) ? 0 : 1
+          const bPinned = pins.has(b.key) ? 0 : 1
+          return aPinned - bPinned
+        })
+        return (
+          <section key={section.sport} aria-label={`${sportLabel(section.sport)} live matches`}>
+            <div className="sport-section-head">
+              {sportLabel(section.sport)}
+              <span className="count">{rows.length}</span>
+              <span className="live-count">● LIVE</span>
+            </div>
+            <div className="match-list">
+              {rows.map((row) => (
+                <LiveMatchRow key={row.key} row={row} pinned={pins.has(row.key)} onTogglePin={togglePin} />
+              ))}
+            </div>
+          </section>
+        )
+      })}
+
+      {loaded && upcoming.length > 0 && (
+        <>
+          <div className="sport-section-head">
+            Upcoming
+            <span className="count">{upcoming.length}</span>
+          </div>
+          <div className="match-list">
+            {orderedUpcoming.map((e) => (
+              <MatchRow key={e.id} event={e} pinned={pins.has(e.id)} onTogglePin={togglePin} />
+            ))}
+          </div>
+        </>
+      )}
       <p className="muted small" style={{ marginTop: 12 }}>
         Tap a match to open its market. Tap the pin to keep a match at the top of your list.
+        Live scores and odds come from the reference exchange while the scraper is running;
+        cricket scores fall back to the match feed when they are not.
       </p>
     </div>
   )

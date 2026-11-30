@@ -11,6 +11,15 @@ interface MatchRowProps {
 export function MatchRow({ event, pinned, onTogglePin }: MatchRowProps) {
   const isLive = event.live || event.status === 'live'
   const score = formatScore(event.score)
+  // Upcoming rows used to print the statusText ("Starts 2026-12-01 04:30 UTC"),
+  // which duplicated the start time and made rows very tall — league, format
+  // and venue are enough there. Live rows keep score, then status text.
+  const metaParts = [
+    event.league ? formatLeagueName(event.league) : '',
+    event.matchFormat ?? '',
+    score ? '' : isLive ? event.statusText || event.status : '',
+    event.venue ?? '',
+  ].filter(Boolean)
   return (
     <div className="match-row">
       <span className={`dot${isLive ? ' live' : ''}`} aria-label={isLive ? 'Live' : 'Not live'} />
@@ -21,10 +30,9 @@ export function MatchRow({ event, pinned, onTogglePin }: MatchRowProps) {
           </Link>
         </div>
         <div className="match-meta">
-          {event.league ? `${formatLeagueName(event.league)} · ` : ''}
-          {event.matchFormat ? `${event.matchFormat} · ` : ''}
-          {score ? <span className="match-score">{score}</span> : event.statusText || event.status}
-          {event.venue ? ` · ${event.venue}` : ''}
+          {score && <span className="match-score">{score}</span>}
+          {score && metaParts.length > 0 ? ' · ' : ''}
+          {metaParts.join(' · ')}
         </div>
       </div>
       <div className="match-time">{isLive ? 'LIVE' : formatStartTime(event.startTime)}</div>

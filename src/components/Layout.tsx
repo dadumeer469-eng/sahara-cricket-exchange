@@ -90,7 +90,7 @@ function TopBar() {
         <div className="topbar-balance">
           <span className="topbar-label">Main</span>
           <strong>{balance === null ? '—' : balance.toLocaleString('en-US')}</strong>
-          <span className="topbar-unit">credits (demo)</span>
+          <span className="topbar-unit">credits</span>
         </div>
         <div className="topbar-exposure">
           <span className="topbar-label">Exposure</span>
@@ -205,10 +205,10 @@ export function Layout({ children }: { children: ReactNode }) {
   )
 }
 
-export function DemoBanner() {
+export function NoticeBanner() {
   return (
-    <div className="demo-banner">
-      Learning demo — all balances are <strong>virtual credits (demo)</strong>. No real money, no real betting.
+    <div className="notice-banner">
+      All balances are <strong>virtual credits</strong>. No real money, no real betting.
     </div>
   )
 }

@@ -1,9 +1,9 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ApiError, cancelOffer, fetchMyBets, fetchMyOffers } from '../api'
 import type { Bet, Offer } from '../api'
 import { useAuth } from '../auth'
-import { DemoBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
+import { NoticeBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
 import { Button } from '../components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs'
 
@@ -34,13 +34,18 @@ export function Multi() {
     }
   }, [user])
 
+  // Auth resolves after mount: re-run once the user is known.
+  useEffect(() => {
+    if (user) load()
+  }, [user, load])
+
   useAutoRefresh(load)
 
   const cancel = async (offerId: string) => {
     setActionMsg(null)
     try {
       await cancelOffer(offerId)
-      setActionMsg('Offer cancelled — escrow refunded to your demo balance.')
+      setActionMsg('Offer cancelled — escrow refunded to your balance.')
       load()
     } catch (e) {
       setActionMsg(e instanceof ApiError ? e.message : 'Could not cancel the offer.')
@@ -50,7 +55,7 @@ export function Multi() {
   if (!user) {
     return (
       <div>
-        <DemoBanner />
+        <NoticeBanner />
         <h1 className="section-title" style={{ marginTop: 4 }}>My Bets</h1>
         <div className="card">
           <p className="muted">Log in to see your bets and offers.</p>
@@ -64,7 +69,7 @@ export function Multi() {
 
   return (
     <div>
-      <DemoBanner />
+      <NoticeBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>My Bets &amp; Offers</h1>
       <Tabs value={tab} onValueChange={(v) => setTab(v as 'bets' | 'offers')} className="my-2.5 gap-0">
         <TabsList aria-label="My bets and offers">
@@ -138,7 +143,7 @@ export function Multi() {
                       <td>{o.stake}</td>
                       <td>{o.status ?? 'open'}</td>
                       <td>
-                        {(o.status === 'open' || !o.status) && (
+                        {(o.status === 'open' || o.status === 'partially_matched' || !o.status) && (
                           <Button size="sm" variant="outline" type="button" onClick={() => cancel(o.id)}>
                             Cancel
                           </Button>
@@ -153,7 +158,7 @@ export function Multi() {
         </>
       )}
       <p className="muted small">
-        All amounts are virtual demo credits. <Link to="/account">Account &amp; wallet</Link>
+        All amounts are virtual credits. <Link to="/account" className="link-44">Account &amp; wallet</Link>
       </p>
     </div>
   )

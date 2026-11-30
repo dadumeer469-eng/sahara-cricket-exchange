@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ApiError, fetchEvents, fetchLiveAll, fetchScrapedRate, placeOffer } from '../api'
 import type { CricketEvent } from '../api'
 import { useAuth } from '../auth'
-import { DemoBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings } from '../components/Layout'
+import { NoticeBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings } from '../components/Layout'
 import { MarketSkeleton } from '../components/loading-skeletons'
 import { isFreshSnapshot } from '../scraped'
 import type { ScrapedData, ScrapedSnapshot } from '../scraped'
@@ -107,7 +107,7 @@ export function ScrapedMarket() {
     }
     const stakeNum = Number(stake)
     if (!Number.isFinite(stakeNum) || stakeNum < 1) {
-      setSlipError('Enter a stake of at least 1 credit (demo).')
+      setSlipError('Enter a stake of at least 1 credit.')
       return
     }
     setPlacing(true)
@@ -115,7 +115,7 @@ export function ScrapedMarket() {
     try {
       await placeOffer(crexEvent.id, slip.selection, slip.side, slip.odds, stakeNum)
       setSlipDone(
-        `${slip.side === 'back' ? 'Back' : 'Lay'} offer placed: ${slip.selection} @ ${slip.odds} for ${stakeNum} credits (demo).`,
+        `${slip.side === 'back' ? 'Back' : 'Lay'} offer placed: ${slip.selection} @ ${slip.odds} for ${stakeNum} credits.`,
       )
       await refreshUser()
       triggerRefresh()
@@ -134,7 +134,7 @@ export function ScrapedMarket() {
   if (!loaded) {
     return (
       <div>
-        <DemoBanner />
+        <NoticeBanner />
         <MarketSkeleton />
       </div>
     )
@@ -143,7 +143,7 @@ export function ScrapedMarket() {
   if (error) {
     return (
       <div>
-        <DemoBanner />
+        <NoticeBanner />
         <ErrorBox message={error} />
         <Button variant="secondary" type="button" onClick={() => navigate('/in-play')}>
           Back to In-Play
@@ -157,7 +157,7 @@ export function ScrapedMarket() {
     navigate(`/sports/market/${encodeURIComponent(crexEvent.id)}`, { replace: true })
     return (
       <div>
-        <DemoBanner />
+        <NoticeBanner />
         <div className="card muted">Opening the match market…</div>
       </div>
     )
@@ -174,7 +174,7 @@ export function ScrapedMarket() {
 
   return (
     <div>
-      <DemoBanner />
+      <NoticeBanner />
       {maintenanceMode && (
         <div className="error-box" role="alert">
           Maintenance mode is on — placing bets and offers is disabled.
@@ -233,7 +233,7 @@ export function ScrapedMarket() {
         user={user}
         liveRatesAvailable={fresh}
         bettingAvailable={false}
-        bettingUnavailableReason="Betting isn't available for this match yet — there's no exchange event for it in this demo, so no offer can be placed against live rates. Odds shown are live reference prices only."
+        bettingUnavailableReason="Betting isn't available for this match yet — there's no exchange event for it, so no offer can be placed against live rates. Odds shown are live reference prices only."
         maintenanceMode={maintenanceMode}
         eventLabel={away ? `${home} vs ${away}` : home}
         onClose={closeSlip}

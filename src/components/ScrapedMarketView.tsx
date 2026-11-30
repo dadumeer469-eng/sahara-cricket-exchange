@@ -285,6 +285,9 @@ export function ScrapedMarketView({
           <span>Fancy Bet</span>
           <span className="sub">{sFancy.length > 0 ? 'Live prices — amounts as shown' : 'Odds only — no invented amounts'}</span>
         </div>
+        <p className="muted small" style={{ margin: '8px 2px 0' }}>
+          Fancy prices are shown for reference — only Match Winner offers can be placed.
+        </p>
         <Tabs value={fancyTab} onValueChange={setFancyTab} className="my-2.5 gap-0">
           <TabsList aria-label="Fancy categories">
             {FANCY_TABS.map((t) => (
@@ -332,32 +335,18 @@ export function ScrapedMarketView({
                 {m.settled && m.result && <span className="line">Result: {m.result}</span>}
               </div>
               {m.settled && <Badge variant="outline">Settled</Badge>}
-              <button
-                type="button"
-                className="fancy-btn no"
-                disabled={m.settled || maintenanceMode || !m.no}
-                onClick={() =>
-                  m.no &&
-                  onOpenSlip({ marketName: m.name, selection: `${m.name} (No)`, side: 'back', odds: m.no.price })
-                }
-              >
+              {/* Display-only: the backend accepts Match Winner offers only,
+                  so fancy cells never open a bet slip. */}
+              <div className="fancy-btn no static" aria-hidden="true">
                 <span className="side-label">No</span>
                 {m.no ? m.no.price : '—'}
                 {m.no?.amount && <span className="amount">{m.no.amount}</span>}
-              </button>
-              <button
-                type="button"
-                className="fancy-btn yes"
-                disabled={m.settled || maintenanceMode || !m.yes}
-                onClick={() =>
-                  m.yes &&
-                  onOpenSlip({ marketName: m.name, selection: `${m.name} (Yes)`, side: 'back', odds: m.yes.price })
-                }
-              >
+              </div>
+              <div className="fancy-btn yes static" aria-hidden="true">
                 <span className="side-label">Yes</span>
                 {m.yes ? m.yes.price : '—'}
                 {m.yes?.amount && <span className="amount">{m.yes.amount}</span>}
-              </button>
+              </div>
             </div>
           ))}
         {(fancyTab === 'All' || fancyTab === 'Fancy') && fancyShown.length === 0 && (

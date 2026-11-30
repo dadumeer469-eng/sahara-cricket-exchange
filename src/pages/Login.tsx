@@ -3,9 +3,8 @@ import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ApiError } from '../api'
 import { useAuth } from '../auth'
-import { DemoBanner, ErrorBox } from '../components/Layout'
+import { NoticeBanner, ErrorBox } from '../components/Layout'
 import { Button } from '../components/ui/button'
-import { Card } from '../components/ui/card'
 import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
 
@@ -38,10 +37,10 @@ export function Login() {
 
   return (
     <div>
-      <DemoBanner />
+      <NoticeBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Log in</h1>
       <p className="muted" style={{ margin: '0 2px 14px' }}>
-        Log in to place bets with virtual demo credits. There is no public registration —
+        Log in to place bets with virtual credits. There is no public registration —
         accounts are created by the admin only.
       </p>
 
@@ -75,15 +74,6 @@ export function Login() {
           {busy ? 'Logging in…' : 'Log in'}
         </Button>
       </form>
-
-      <Card className="p-3 shadow-none">
-        <strong>Demo accounts</strong>
-        <p className="muted small" style={{ margin: '6px 0 0' }}>
-          Demo user: demo@sahara.local / demo1234 (10,000 demo credits)
-          <br />
-          Admin: admin@sahara.local / admin1234
-        </p>
-      </Card>
     </div>
   )
 }

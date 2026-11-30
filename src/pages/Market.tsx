@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ApiError, fetchBook, fetchEvent, fetchScrapedRates, formatLeagueName, formatScore, placeOffer } from '../api'
 import type { CricketEvent, ExchangeBook } from '../api'
 import { useAuth } from '../auth'
-import { DemoBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings } from '../components/Layout'
+import { NoticeBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings } from '../components/Layout'
 import { MarketSkeleton } from '../components/loading-skeletons'
 import { isFreshSnapshot, modelFancyToDisplay, pickScrapedSnapshot } from '../scraped'
 import type { FancyCat, FancyDisplayRow, ScrapedSnapshot } from '../scraped'
@@ -94,7 +94,7 @@ export function Market() {
     }
     const stakeNum = Number(stake)
     if (!Number.isFinite(stakeNum) || stakeNum < 1) {
-      setSlipError('Enter a stake of at least 1 credit (demo).')
+      setSlipError('Enter a stake of at least 1 credit.')
       return
     }
     setPlacing(true)
@@ -102,7 +102,7 @@ export function Market() {
     try {
       await placeOffer(eventId, slip.selection, slip.side, slip.odds, stakeNum)
       setSlipDone(
-        `${slip.side === 'back' ? 'Back' : 'Lay'} offer placed: ${slip.selection} @ ${slip.odds} for ${stakeNum} credits (demo).`,
+        `${slip.side === 'back' ? 'Back' : 'Lay'} offer placed: ${slip.selection} @ ${slip.odds} for ${stakeNum} credits.`,
       )
       await refreshUser()
       triggerRefresh()
@@ -124,7 +124,7 @@ export function Market() {
   if (!loaded) {
     return (
       <div>
-        <DemoBanner />
+        <NoticeBanner />
         <MarketSkeleton />
       </div>
     )
@@ -133,7 +133,7 @@ export function Market() {
   if (error || !event) {
     return (
       <div>
-        <DemoBanner />
+        <NoticeBanner />
         <ErrorBox message={error || 'Match not found.'} />
         <Button variant="secondary" type="button" onClick={() => navigate('/in-play')}>
           Back to In-Play
@@ -192,7 +192,7 @@ export function Market() {
 
   return (
     <div>
-      <DemoBanner />
+      <NoticeBanner />
       {maintenanceMode && (
         <div className="error-box" role="alert">
           Maintenance mode is on — placing bets and offers is disabled.
@@ -294,7 +294,7 @@ export function Market() {
             <div className="card muted">No Match Winner market for this match yet.</div>
           )}
           <p className="muted small" style={{ margin: '6px 2px 0' }}>
-            Prices come from the exchange book; amounts are matched demo credits. Where no offer exists, the model price is shown with “—” for the amount.
+            Prices come from the exchange book; amounts are matched credits. Where no offer exists, the model price is shown with “—” for the amount.
           </p>
 
           <div className="market-section">
@@ -329,7 +329,7 @@ export function Market() {
               </tbody>
             </table>
             <p className="muted small" style={{ margin: '6px 2px 0' }}>
-              Bookmaker prices are suspended — there is no bookmaker feed in this learning demo.
+              Bookmaker prices are suspended — there is no bookmaker feed for this match.
             </p>
           </div>
 
@@ -338,6 +338,9 @@ export function Market() {
               <span>Fancy Bet</span>
               <span className="sub">Odds only — no invented amounts</span>
             </div>
+            <p className="muted small" style={{ margin: '8px 2px 0' }}>
+              Fancy prices are shown for reference — only Match Winner offers can be placed.
+            </p>
             <Tabs value={fancyTab} onValueChange={setFancyTab} className="my-2.5 gap-0">
               <TabsList aria-label="Fancy categories">
                 {FANCY_TABS.map((t) => (
@@ -390,32 +393,18 @@ export function Market() {
                     {m.settled && m.result && <span className="line">Result: {m.result}</span>}
                   </div>
                   {m.settled && <Badge variant="outline">Settled</Badge>}
-                  <button
-                    type="button"
-                    className="fancy-btn no"
-                    disabled={m.settled || maintenanceMode || !m.no}
-                    onClick={() =>
-                      m.no &&
-                      openSlip({ marketName: m.name, selection: `${m.name} (No)`, side: 'back', odds: m.no.price })
-                    }
-                  >
+                  {/* Display-only: the backend accepts Match Winner offers only,
+                      so fancy cells never open a bet slip. */}
+                  <div className="fancy-btn no static" aria-hidden="true">
                     <span className="side-label">No</span>
                     {m.no ? m.no.price : '—'}
                     {m.no?.amount && <span className="amount">{m.no.amount}</span>}
-                  </button>
-                  <button
-                    type="button"
-                    className="fancy-btn yes"
-                    disabled={m.settled || maintenanceMode || !m.yes}
-                    onClick={() =>
-                      m.yes &&
-                      openSlip({ marketName: m.name, selection: `${m.name} (Yes)`, side: 'back', odds: m.yes.price })
-                    }
-                  >
+                  </div>
+                  <div className="fancy-btn yes static" aria-hidden="true">
                     <span className="side-label">Yes</span>
                     {m.yes ? m.yes.price : '—'}
                     {m.yes?.amount && <span className="amount">{m.yes.amount}</span>}
-                  </button>
+                  </div>
                 </div>
               ))}
             {(fancyTab === 'All' || fancyTab === 'Fancy') && isLive && modelFancyShown.length === 0 && (

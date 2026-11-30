@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents } from '../api'
 import type { CricketEvent } from '../api'
-import { DemoBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
+import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
 import { MatchRow } from '../components/MatchRow'
 
@@ -32,7 +32,7 @@ export function Sports() {
 
   return (
     <div>
-      <DemoBanner />
+      <NoticeBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Sports — Cricket</h1>
       <p className="muted" style={{ margin: '0 2px 12px' }}>
         Cricket only. All fixtures, live scores and results come from the match feed.

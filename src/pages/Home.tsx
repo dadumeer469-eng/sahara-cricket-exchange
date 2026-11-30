@@ -3,7 +3,7 @@ import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'
 import type { LiveAllItem } from '../multisport'
 import { groupMergedRows, mergeLiveRows, sportLabel } from '../multisport'
-import { DemoBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
+import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
 import { LiveMatchRow } from '../components/LiveMatchRow'
 import { MatchRow } from '../components/MatchRow'
@@ -41,10 +41,10 @@ export function Home() {
 
   return (
     <div>
-      <DemoBanner />
+      <NoticeBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Sahara Cricket Exchange</h1>
       <p className="muted" style={{ margin: '0 2px 12px' }}>
-        Live cricket, football and tennis — scores, match odds and fancy markets, all with virtual demo credits.
+        Live cricket, football and tennis — scores, match odds and fancy markets, all with virtual credits.
       </p>
 
       {error && <ErrorBox message={error} />}

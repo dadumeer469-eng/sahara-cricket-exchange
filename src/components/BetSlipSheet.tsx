@@ -97,7 +97,7 @@ export function BetSlipSheet({
             ) : (
               <>
                 <div className="field">
-                  <Label htmlFor="slip-stake">Stake (credits, demo)</Label>
+                  <Label htmlFor="slip-stake">Stake (credits)</Label>
                   <Input
                     id="slip-stake"
                     type="number"
@@ -136,7 +136,7 @@ export function BetSlipSheet({
                 <Separator />
                 {!user && (
                   <p className="muted small">
-                    You need to log in to place a bet. Demo login: demo@sahara.local / demo1234.
+                    You need to log in to place a bet.
                   </p>
                 )}
                 {!bettingAvailable && bettingUnavailableReason && (

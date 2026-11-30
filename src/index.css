@@ -1,4 +1,4 @@
-/* Sahara Cricket Exchange — learning demo (virtual credits only).
+/* Sahara Cricket Exchange — virtual credits only.
    Mobile-first, 390px reference width. Dark navy theme, yellow top bar. */
 
 @import "tailwindcss";
@@ -232,7 +232,7 @@ input, select { font: inherit; }
 .bottomnav-item.active { color: var(--yellow); }
 
 /* ---------- Generic ---------- */
-.demo-banner {
+.notice-banner {
   background: #1a2f4d;
   border: 1px solid var(--line);
   color: #cfe0f5;
@@ -688,3 +688,22 @@ input, select { font: inherit; }
 .odds-mini-cell.back { background: var(--back-blue); color: #fff; }
 .odds-mini-cell.lay { background: var(--lay-rose); color: #fff; }
 .odds-mini-cell.suspended { background: #334155; color: #cbd5e1; }
+
+/* ---------- 390px polish (A-to-Z pass) ---------- */
+/* Inline text links that are tap targets: give them a 44px hit area. */
+.link-44 { display: inline-flex; align-items: center; min-height: 44px; }
+/* Match-row team links (Home / In-Play upcoming / Sports): same rule. */
+.match-teams a { display: inline-flex; align-items: center; min-height: 44px; }
+/* Bet-slip sheet close button was 36px — make it a full 44px target. */
+[data-slot="sheet-close"] { min-width: 44px !important; min-height: 44px !important; }
+/* Fancy cells are display-only (backend takes Match Winner offers only). */
+.fancy-btn.static { cursor: default; }
+/* Admin row controls: small buttons and bare selects were 17–36px tall — full 44px targets. */
+.admin-row-actions button, .admin-row-actions select { min-height: 44px; }
+.admin-row-actions select {
+  background: var(--navy-800);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 8px;
+}

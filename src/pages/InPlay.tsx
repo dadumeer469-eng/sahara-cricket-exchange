@@ -3,7 +3,7 @@ import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'
 import type { LiveAllItem } from '../multisport'
 import { groupMergedRows, mergeLiveRows, sportLabel } from '../multisport'
-import { DemoBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
+import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
 import { LiveMatchRow } from '../components/LiveMatchRow'
 import { MatchRow } from '../components/MatchRow'
@@ -64,7 +64,7 @@ export function InPlay() {
 
   return (
     <div>
-      <DemoBanner />
+      <NoticeBanner />
       <div className="ticker" role="status">
         <strong>NEWS</strong> &nbsp;{new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} · {tickerText}
       </div>

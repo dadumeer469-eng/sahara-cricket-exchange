@@ -1,14 +1,11 @@
-import { useCallback, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ApiError, fetchTransactions, fetchWallet, requestTopup, topup } from '../api'
+import { ApiError, fetchTransactions, fetchWallet } from '../api'
 import type { WalletTx } from '../api'
 import { useAuth } from '../auth'
-import { DemoBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
+import { NoticeBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
 import { Button } from '../components/ui/button'
 import { Card } from '../components/ui/card'
-import { Input } from '../components/ui/input'
-import { Label } from '../components/ui/label'
 
 export function Account() {
   const { user, logout } = useAuth()
@@ -17,12 +14,6 @@ export function Account() {
   const [txs, setTxs] = useState<WalletTx[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
-  const [amount, setAmount] = useState('1000')
-  const [topupMsg, setTopupMsg] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [reqAmount, setReqAmount] = useState('1000')
-  const [reqMsg, setReqMsg] = useState<string | null>(null)
-  const [reqBusy, setReqBusy] = useState(false)
 
   const load = useCallback(async () => {
     if (!user) {
@@ -41,57 +32,20 @@ export function Account() {
     }
   }, [user])
 
+  // Auth resolves after mount: re-run once the user is known.
+  useEffect(() => {
+    if (user) load()
+  }, [user, load])
+
   useAutoRefresh(load)
-
-  const doTopup = async (e: FormEvent) => {
-    e.preventDefault()
-    const amt = Number(amount)
-    if (!Number.isFinite(amt) || amt < 1 || amt > 100000) {
-      setTopupMsg('Enter an amount between 1 and 100,000 demo credits.')
-      return
-    }
-    setBusy(true)
-    setTopupMsg(null)
-    try {
-      const res = await topup(amt)
-      setBalance(res.balance)
-      setTopupMsg(`Topped up ${amt} demo credits. New balance: ${res.balance}.`)
-      load()
-    } catch (err) {
-      setTopupMsg(err instanceof ApiError ? err.message : 'Top-up failed.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const doRequestTopup = async (e: FormEvent) => {
-    e.preventDefault()
-    const amt = Number(reqAmount)
-    if (!Number.isFinite(amt) || amt < 1 || amt > 100000) {
-      setReqMsg('Enter an amount between 1 and 100,000 demo credits.')
-      return
-    }
-    setReqBusy(true)
-    setReqMsg(null)
-    try {
-      const res = await requestTopup(amt)
-      setReqMsg(
-        `Request sent: ${amt} demo credits (${res.request?.status ?? 'pending'}). An admin will approve it — your balance will update once approved.`,
-      )
-    } catch (err) {
-      setReqMsg(err instanceof ApiError ? err.message : 'Request failed.')
-    } finally {
-      setReqBusy(false)
-    }
-  }
 
   if (!user) {
     return (
       <div>
-        <DemoBanner />
+        <NoticeBanner />
         <h1 className="section-title" style={{ marginTop: 4 }}>Account</h1>
         <div className="card">
-          <p className="muted">Log in to see your wallet, transactions and top-up.</p>
+          <p className="muted">Log in to see your wallet and transactions.</p>
           <Button type="button" onClick={() => navigate('/login')}>
             Log in
           </Button>
@@ -102,7 +56,7 @@ export function Account() {
 
   return (
     <div>
-      <DemoBanner />
+      <NoticeBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Account</h1>
 
       <Card className="p-3 shadow-none">
@@ -111,62 +65,17 @@ export function Account() {
         <div style={{ marginTop: 10 }}>
           <span className="muted small">Main balance</span>
           <div className="wallet-big">
-            {balance === null ? '—' : balance.toLocaleString('en-US')} <span className="unit">credits (demo)</span>
+            {balance === null ? '—' : balance.toLocaleString('en-US')} <span className="unit">credits</span>
           </div>
         </div>
+        <p className="muted small" style={{ margin: '8px 0 0' }}>
+          Funds can only be added or withdrawn by an admin — ask the admin if your balance needs changing.
+        </p>
         {user.role === 'admin' && (
           <p style={{ margin: '10px 0 0' }}>
-            <Link to="/admin">Open admin panel →</Link>
+            <Link to="/admin" className="link-44">Open admin panel →</Link>
           </p>
         )}
-      </Card>
-
-      <Card className="p-3 shadow-none">
-        <strong>Top up (demo credits)</strong>
-        <p className="muted small" style={{ margin: '4px 0 10px' }}>
-          Demo self top-up — virtual credits only, no real money.
-        </p>
-        <form onSubmit={doTopup}>
-          <div className="field">
-            <Label htmlFor="topup-amount">Amount (1 – 100,000)</Label>
-            <Input
-              id="topup-amount"
-              type="number"
-              min={1}
-              max={100000}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-            />
-          </div>
-          {topupMsg && <div className="card" style={{ marginBottom: 10 }}>{topupMsg}</div>}
-          <Button type="submit" disabled={busy}>
-            {busy ? 'Topping up…' : 'Top up'}
-          </Button>
-        </form>
-      </Card>
-
-      <Card className="p-3 shadow-none">
-        <strong>Request demo credits</strong>
-        <p className="muted small" style={{ margin: '4px 0 10px' }}>
-          Ask an admin for demo credits — your request stays pending until an admin approves it. Virtual credits only, no real money.
-        </p>
-        <form onSubmit={doRequestTopup}>
-          <div className="field">
-            <Label htmlFor="request-amount">Amount (1 – 100,000)</Label>
-            <Input
-              id="request-amount"
-              type="number"
-              min={1}
-              max={100000}
-              value={reqAmount}
-              onChange={(e) => setReqAmount(e.target.value)}
-            />
-          </div>
-          {reqMsg && <div className="card" style={{ marginBottom: 10 }}>{reqMsg}</div>}
-          <Button type="submit" disabled={reqBusy}>
-            {reqBusy ? 'Sending…' : 'Request demo credits'}
-          </Button>
-        </form>
       </Card>
 
       <h2 className="section-title">Transactions</h2>

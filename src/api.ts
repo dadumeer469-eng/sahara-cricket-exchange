@@ -1,6 +1,6 @@
 // API client for the existing Railway backend.
 // Base URL comes from REACT_APP_HOST_API (spec) or VITE_API_BASE.
-// All money on this site is VIRTUAL demo credits — never real money, never PKR.
+// All money on this site is VIRTUAL credits — never real money, never PKR.
 export const API_BASE: string =
   (import.meta.env.REACT_APP_HOST_API as string | undefined) ||
   (import.meta.env.VITE_API_BASE as string | undefined) ||
@@ -352,6 +352,47 @@ export async function adminDeduct(userId: string, amount: number): Promise<unkno
   return request<unknown>('/admin/deduct', {
     method: 'POST',
     body: JSON.stringify({ userId, amount }),
+  })
+}
+
+// ---------- Admin payments + roles (1-hour order) ----------
+
+/**
+ * Add / withdraw funds for any user: POST /admin/users/:id/credit {amount}
+ * (positive = add funds, negative = withdraw), master_admin only.
+ * Transitional fallback: while the new endpoint is still deploying (404),
+ * use the legacy top-up / deduct endpoints so the panel keeps working.
+ */
+export async function adminUserCredit(id: string, amount: number): Promise<unknown> {
+  try {
+    return await request<unknown>(`/admin/users/${encodeURIComponent(id)}/credit`, {
+      method: 'POST',
+      body: JSON.stringify({ amount }),
+    })
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) {
+      return amount >= 0 ? adminTopup(id, amount) : adminDeduct(id, -amount)
+    }
+    throw e
+  }
+}
+
+export type AdminRole = 'user' | 'agent' | 'admin'
+
+/**
+ * Change a user's role: POST /admin/users/:id/role
+ * {role, parentId?, commissionPct?, creditLimit?}. Promoting to agent needs
+ * parentId (default: the master admin), commission % and credit limit.
+ * Audit-logged on the backend. No legacy equivalent — a 404 surfaces as an
+ * honest error in the panel until the backend ships it.
+ */
+export async function updateUserRole(
+  id: string,
+  payload: { role: AdminRole; parentId?: string; commissionPct?: number; creditLimit?: number },
+): Promise<{ user: User }> {
+  return request<{ user: User }>(`/admin/users/${encodeURIComponent(id)}/role`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
   })
 }
 

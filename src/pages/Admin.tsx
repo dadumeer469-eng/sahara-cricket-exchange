@@ -3,8 +3,7 @@ import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ApiError,
-  adminDeduct,
-  adminTopup,
+  adminUserCredit,
   agentCredit,
   approveTopupRequest,
   correctBet,
@@ -48,6 +47,7 @@ import {
   updateAgentLimits,
   updatePromotion,
   updateUserLimits,
+  updateUserRole,
   voidBet,
 } from '../api'
 import type {
@@ -55,6 +55,7 @@ import type {
   AdminExposure,
   AdminOverview,
   AdminReports,
+  AdminRole,
   AdminUserDetail,
   AgentDetail,
   AgentPnl,
@@ -73,7 +74,7 @@ import type {
   WalletTx,
 } from '../api'
 import { useAuth } from '../auth'
-import { DemoBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
+import { NoticeBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { Card } from '../components/ui/card'
@@ -165,29 +166,82 @@ function betEventLabel(b: Bet): string {
 
 /* ---------------- User row (kept from the old panel, + Details) ---------------- */
 
+/* ---------------- Funds control (Add / Withdraw) — Users + Players rows -------- */
+
+function FundsControl({
+  userId,
+  email,
+  disabled,
+  onAction,
+}: {
+  userId: string
+  email: string
+  disabled?: boolean
+  onAction: (fn: () => Promise<void>, okMsg: string) => Promise<void>
+}) {
+  const [amount, setAmount] = useState('1000')
+  const add = () => {
+    const amt = Number(amount)
+    if (!Number.isFinite(amt) || amt < 1) return
+    void onAction(() => adminUserCredit(userId, amt).then(() => undefined), `Added ${amt} credits to ${email}.`)
+  }
+  const withdraw = () => {
+    const amt = Number(amount)
+    if (!Number.isFinite(amt) || amt < 1) return
+    void onAction(
+      () => adminUserCredit(userId, -amt).then(() => undefined),
+      `Withdrew ${amt} credits from ${email}.`,
+    )
+  }
+  return (
+    <div className="admin-row-actions">
+      <Input
+        className="amount-input"
+        type="number"
+        min={1}
+        value={amount}
+        onChange={(e) => setAmount(e.target.value)}
+        aria-label={`Amount for ${email}`}
+        disabled={disabled}
+      />
+      <Button size="sm" type="button" onClick={add} disabled={disabled}>
+        Add funds
+      </Button>
+      <Button size="sm" variant="secondary" type="button" onClick={withdraw} disabled={disabled}>
+        Withdraw funds
+      </Button>
+    </div>
+  )
+}
+
+function roleLabel(role: string): string {
+  if (role === 'admin') return 'Master Admin'
+  if (role === 'agent') return 'Agent'
+  return 'Player'
+}
+
 function AdminUserRow({
   u,
+  agents,
+  masterAdminId,
   onAction,
   onDetails,
 }: {
   u: User
+  agents: AgentStats[]
+  masterAdminId: string | null
   onAction: (fn: () => Promise<void>, okMsg: string) => Promise<void>
   onDetails: (u: User) => void
 }) {
-  const [amount, setAmount] = useState('1000')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [roleTarget, setRoleTarget] = useState<AdminRole>(
+    u.role === 'admin' ? 'admin' : u.role === 'agent' ? 'agent' : 'user',
+  )
+  const [roleParentId, setRoleParentId] = useState('')
+  const [roleCommission, setRoleCommission] = useState('20')
+  const [roleCreditLimit, setRoleCreditLimit] = useState('50000')
   const isAdmin = u.role === 'admin'
 
-  const credit = () => {
-    const amt = Number(amount)
-    if (!Number.isFinite(amt) || amt < 1) return
-    void onAction(() => adminTopup(u.id, amt).then(() => undefined), `Credited ${amt} demo credits to ${u.email}.`)
-  }
-  const deduct = () => {
-    const amt = Number(amount)
-    if (!Number.isFinite(amt) || amt < 1) return
-    void onAction(() => adminDeduct(u.id, amt).then(() => undefined), `Deducted ${amt} demo credits from ${u.email}.`)
-  }
   const toggleBlock = () =>
     void onAction(
       () => setUserBlocked(u.id, !u.blocked).then(() => undefined),
@@ -197,6 +251,27 @@ function AdminUserRow({
   const confirmRemove = () => {
     setConfirmDelete(false)
     void onAction(() => deleteUser(u.id).then(() => undefined), `Deleted ${u.email}.`)
+  }
+  const applyRole = () => {
+    if (roleTarget === u.role) return
+    const payload: { role: AdminRole; parentId?: string; commissionPct?: number; creditLimit?: number } = {
+      role: roleTarget,
+    }
+    if (roleTarget === 'agent') {
+      // Parent defaults to the master admin; commission + credit limit are
+      // required for an agent and capped by the backend.
+      payload.parentId = roleParentId || masterAdminId || undefined
+      const comm = Number(roleCommission)
+      const limit = Number(roleCreditLimit)
+      if (!Number.isFinite(comm) || comm < 0) return
+      if (!Number.isFinite(limit) || limit < 0) return
+      payload.commissionPct = comm
+      payload.creditLimit = limit
+    }
+    void onAction(
+      () => updateUserRole(u.id, payload).then(() => undefined),
+      `Role changed: ${u.email} is now ${roleLabel(roleTarget)}.`,
+    )
   }
 
   return (
@@ -226,21 +301,20 @@ function AdminUserRow({
           )}
         </td>
         <td onClick={(e) => e.stopPropagation()}>
-          <div className="admin-row-actions">
-            <Input
-              className="amount-input"
-              type="number"
-              min={1}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              aria-label={`Amount for ${u.email}`}
+          <FundsControl userId={u.id} email={u.email} disabled={isAdmin} onAction={onAction} />
+          <div className="admin-row-actions" style={{ marginTop: 6 }}>
+            <select
+              value={roleTarget}
+              onChange={(e) => setRoleTarget(e.target.value as AdminRole)}
+              aria-label={`Role for ${u.email}`}
               disabled={isAdmin}
-            />
-            <Button size="sm" type="button" onClick={credit} disabled={isAdmin}>
-              Credit
-            </Button>
-            <Button size="sm" variant="secondary" type="button" onClick={deduct} disabled={isAdmin}>
-              Deduct
+            >
+              <option value="user">Player</option>
+              <option value="agent">Agent</option>
+              <option value="admin">Master Admin</option>
+            </select>
+            <Button size="sm" variant="outline" type="button" onClick={applyRole} disabled={isAdmin || roleTarget === u.role}>
+              Set role
             </Button>
             <Button size="sm" variant="outline" type="button" onClick={toggleBlock} disabled={isAdmin}>
               {u.blocked ? 'Unblock' : 'Block'}
@@ -259,6 +333,41 @@ function AdminUserRow({
               Delete
             </Button>
           </div>
+          {roleTarget === 'agent' && !isAdmin && (
+            <div className="admin-row-actions" style={{ marginTop: 6 }}>
+              <select
+                value={roleParentId}
+                onChange={(e) => setRoleParentId(e.target.value)}
+                aria-label={`Parent for ${u.email} as agent`}
+              >
+                <option value="">Master admin (default parent)</option>
+                {agents.map((a) => (
+                  <option key={a.id} value={a.id}>{a.email}</option>
+                ))}
+              </select>
+              <Input
+                className="amount-input"
+                type="number"
+                min={0}
+                max={90}
+                step={0.5}
+                value={roleCommission}
+                onChange={(e) => setRoleCommission(e.target.value)}
+                aria-label="Commission %"
+              />
+              <Input
+                className="amount-input"
+                type="number"
+                min={0}
+                value={roleCreditLimit}
+                onChange={(e) => setRoleCreditLimit(e.target.value)}
+                aria-label="Credit limit"
+              />
+            </div>
+          )}
+          {roleTarget === 'agent' && !isAdmin && (
+            <div className="muted small">As agent: parent, commission % and credit limit above.</div>
+          )}
           {isAdmin && <div className="muted small">Admin accounts are protected.</div>}
         </td>
       </tr>
@@ -365,7 +474,7 @@ function UserDetailDialog({
       <DialogContent className="max-h-[88vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{user ? `${user.name} — details` : 'User details'}</DialogTitle>
-          <DialogDescription>{user?.email ?? ''} · All amounts are virtual demo credits.</DialogDescription>
+          <DialogDescription>{user?.email ?? ''} · All amounts are virtual credits.</DialogDescription>
         </DialogHeader>
         {loading && <Loading />}
         {err && <ErrorBox message={err} />}
@@ -375,7 +484,7 @@ function UserDetailDialog({
         {user && (
           <div className="stat-grid" style={{ marginBottom: 0 }}>
             <div className="stat-card">
-              <div className="k">Balance (demo credits)</div>
+              <div className="k">Balance (credits)</div>
               <div className="v">{fmt(detail?.user.balance ?? user.balance)}</div>
             </div>
             <div className="stat-card">
@@ -395,7 +504,7 @@ function UserDetailDialog({
         {detail && (
           <>
             <p className="muted small" style={{ margin: '8px 0 0' }}>
-              Escrow held: {fmt(detail.exposure.escrowHeld)} demo credits · Joined:{' '}
+              Escrow held: {fmt(detail.exposure.escrowHeld)} credits · Joined:{' '}
               {fmtDate(detail.user.createdAt)} · {detail.user.vip ? 'VIP' : 'Standard'}
               {detail.user.tag ? ` · Tag: ${detail.user.tag}` : ''}
               {detail.user.parentEmail ? ` · Agent: ${detail.user.parentEmail}` : ''}
@@ -404,7 +513,7 @@ function UserDetailDialog({
             <form onSubmit={saveLimits} style={{ marginTop: 12 }}>
               <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>Limits</h3>
               <div className="field">
-                <Label htmlFor="ud-maxstake">Max stake per bet (demo credits, empty = no limit)</Label>
+                <Label htmlFor="ud-maxstake">Max stake per bet (credits, empty = no limit)</Label>
                 <Input
                   id="ud-maxstake"
                   type="number"
@@ -415,7 +524,7 @@ function UserDetailDialog({
                 />
               </div>
               <div className="field">
-                <Label htmlFor="ud-maxwin">Max win per bet (demo credits, empty = no limit)</Label>
+                <Label htmlFor="ud-maxwin">Max win per bet (credits, empty = no limit)</Label>
                 <Input
                   id="ud-maxwin"
                   type="number"
@@ -562,7 +671,7 @@ function AgentDetailDialog({
         <DialogHeader>
           <DialogTitle>{a ? `${a.name} — agent` : 'Agent details'}</DialogTitle>
           <DialogDescription>
-            {a ? `${a.email} · Commission ${a.commissionPct}% · All amounts are virtual demo credits.` : ''}
+            {a ? `${a.email} · Commission ${a.commissionPct}% · All amounts are virtual credits.` : ''}
           </DialogDescription>
         </DialogHeader>
         {loading && <Loading />}
@@ -585,17 +694,17 @@ function AgentDetailDialog({
               {a.blocked ? 'BLOCKED — its whole downline cannot bet.' : 'Active.'} Joined {fmtDate(a.createdAt)}
             </p>
 
-            <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Credit top-up / top-down</h3>
+            <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Add / withdraw funds</h3>
             <div style={{ display: 'grid', gap: 8 }}>
               <div className="field" style={{ marginBottom: 0 }}>
-                <Label htmlFor="ag-credit-amount">Amount (demo credits)</Label>
+                <Label htmlFor="ag-credit-amount">Amount (credits)</Label>
                 <Input id="ag-credit-amount" type="number" min={1} value={creditAmount} onChange={(e) => setCreditAmount(e.target.value)} />
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
                 <Label htmlFor="ag-credit-dir">Direction</Label>
                 <select id="ag-credit-dir" value={creditDirection} onChange={(e) => setCreditDirection(e.target.value as 'topup' | 'topdown')}>
-                  <option value="topup">Top-up (master → agent)</option>
-                  <option value="topdown">Top-down (agent → master)</option>
+                  <option value="topup">Add funds (master → agent)</option>
+                  <option value="topdown">Withdraw funds (agent → master)</option>
                 </select>
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
@@ -611,11 +720,11 @@ function AgentDetailDialog({
                     if (!Number.isFinite(amt) || amt < 1) return
                     void onAction(
                       () => agentCredit(a.id, { direction: creditDirection, amount: amt, reason: creditReason.trim() || undefined }).then(() => undefined),
-                      `Agent credit ${creditDirection === 'topup' ? 'topped up' : 'taken down'} by ${amt} for ${a.email}.`,
+                      `Agent funds ${creditDirection === 'topup' ? 'added' : 'withdrawn'} by ${amt} for ${a.email}.`,
                     )
                   }}
                 >
-                  {creditDirection === 'topup' ? 'Top up agent' : 'Top down agent'}
+                  {creditDirection === 'topup' ? 'Add funds' : 'Withdraw funds'}
                 </Button>
                 <Button
                   size="sm"
@@ -634,7 +743,7 @@ function AgentDetailDialog({
             <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Limits</h3>
             <div style={{ display: 'grid', gap: 8 }}>
               <div className="field" style={{ marginBottom: 0 }}>
-                <Label htmlFor="ag-limit-credit">Credit limit (demo credits)</Label>
+                <Label htmlFor="ag-limit-credit">Credit limit (credits)</Label>
                 <Input id="ag-limit-credit" type="number" min={0} value={limitCredit} onChange={(e) => setLimitCredit(e.target.value)} />
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
@@ -944,6 +1053,12 @@ export function Admin() {
     setLoaded(true)
   }, [user])
 
+  // Auth resolves after mount: re-run once the user is known, otherwise an
+  // admin landing here straight after login sees an empty panel for 30s.
+  useEffect(() => {
+    if (user) load()
+  }, [user, load])
+
   useAutoRefresh(load)
 
   const runAction = useCallback(
@@ -986,7 +1101,7 @@ export function Admin() {
         commissionPct: createRole === 'agent' ? Number(createCommission) : undefined,
         creditLimit: createRole === 'agent' ? Number(createCreditLimit) : undefined,
       })
-      setActionMsg(`${createRole === 'agent' ? 'Agent' : 'User'} created: ${created.email} (${created.balance} demo credits).`)
+      setActionMsg(`${createRole === 'agent' ? 'Agent' : 'User'} created: ${created.email} (${created.balance} credits).`)
       setEmail('')
       setPassword('')
       setName('')
@@ -1064,7 +1179,7 @@ export function Admin() {
         role: 'user',
         parentId: isMaster && playerParentId ? playerParentId : undefined,
       })
-      setActionMsg(`Player created: ${created.email} (${created.balance} demo credits).`)
+      setActionMsg(`Player created: ${created.email} (${created.balance} credits).`)
       setPlayerEmail('')
       setPlayerPassword('')
       setPlayerName('')
@@ -1118,7 +1233,7 @@ export function Admin() {
     setVoidReason('')
     await runAction(
       () => voidBet(voidBetId, reason).then(() => undefined),
-      'Bet voided and stake refunded (demo credits).',
+      'Bet voided and stake refunded (credits).',
     )
   }
 
@@ -1155,7 +1270,7 @@ export function Admin() {
       return
     }
     if (!Number.isFinite(bonus) || bonus < 1) {
-      setActionError('Bonus amount must be at least 1 demo credit.')
+      setActionError('Bonus amount must be at least 1 credit.')
       return
     }
     setPromoBusy(true)
@@ -1163,7 +1278,7 @@ export function Admin() {
     setActionError(null)
     try {
       await createPromotion({ title: promoTitle.trim(), description: promoDesc.trim() || undefined, bonusAmount: bonus })
-      setActionMsg(`Promotion created: ${promoTitle.trim()} (+${bonus} demo credits).`)
+      setActionMsg(`Promotion created: ${promoTitle.trim()} (+${bonus} credits).`)
       setPromoTitle('')
       setPromoDesc('')
       setPromoBonus('1000')
@@ -1212,7 +1327,7 @@ export function Admin() {
 
   const exportReportsCsv = () => {
     if (!reports || reports.daily.length === 0) return
-    const rows = [['Date', 'Turnover (demo credits)', 'GGR (demo credits)', 'Bets']]
+    const rows = [['Date', 'Turnover (credits)', 'GGR (credits)', 'Bets']]
     for (const d of reports.daily) {
       rows.push([d.date, String(d.turnover), String(d.ggr), String(d.bets)])
     }
@@ -1231,7 +1346,7 @@ export function Admin() {
   if (!user) {
     return (
       <div>
-        <DemoBanner />
+        <NoticeBanner />
         <h1 className="section-title" style={{ marginTop: 4 }}>Admin panel</h1>
         <div className="card">
           <p className="muted">Log in as an admin to open this panel.</p>
@@ -1246,7 +1361,7 @@ export function Admin() {
   if (user.role !== 'admin' && user.role !== 'agent') {
     return (
       <div>
-        <DemoBanner />
+        <NoticeBanner />
         <h1 className="section-title" style={{ marginTop: 4 }}>Admin panel</h1>
         <ErrorBox message="Access denied — this page is for the master admin and agents only." />
       </div>
@@ -1298,10 +1413,10 @@ export function Admin() {
 
   return (
     <div className="admin-shell">
-      <DemoBanner />
+      <NoticeBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Admin panel</h1>
       <p className="muted" style={{ margin: '0 2px 12px' }}>
-        Signed in as {user.email} ({isMaster ? 'Master Admin' : `Agent${me ? ` · ${me.commissionPct}% commission · ${me.remainingCredit?.toLocaleString('en-US') ?? '—'} remaining credit` : ''}`}). All amounts are virtual demo credits.
+        Signed in as {user.email} ({isMaster ? 'Master Admin' : `Agent${me ? ` · ${me.commissionPct}% commission · ${me.remainingCredit?.toLocaleString('en-US') ?? '—'} remaining credit` : ''}`}). All amounts are virtual credits.
       </p>
 
       {error && <ErrorBox message={error} />}
@@ -1339,7 +1454,7 @@ export function Admin() {
                     <div className="v">{fmt(overview?.activeToday)}</div>
                   </div>
                   <div className="stat-card">
-                    <div className="k">Turnover (demo credits)</div>
+                    <div className="k">Turnover (credits)</div>
                     <div className="v">{fmt(overview?.turnover ?? statNum('volume'))}</div>
                   </div>
                   <div className="stat-card">
@@ -1355,7 +1470,7 @@ export function Admin() {
                     <div className="v">{fmt(overview?.openExposure)}</div>
                   </div>
                   <div className="stat-card">
-                    <div className="k">Demo GGR</div>
+                    <div className="k">GGR</div>
                     <div className="v">{fmt(overview?.ggr)}</div>
                   </div>
                   <div className="stat-card">
@@ -1520,7 +1635,7 @@ export function Admin() {
                     <Input id="ag-commission" type="number" min={0} max={90} step={0.5} value={agentCommission} onChange={(e) => setAgentCommission(e.target.value)} />
                   </div>
                   <div className="field">
-                    <Label htmlFor="ag-credit">Credit limit (demo credits)</Label>
+                    <Label htmlFor="ag-credit">Credit limit (credits)</Label>
                     <Input id="ag-credit" type="number" min={0} value={agentCreditLimit} onChange={(e) => setAgentCreditLimit(e.target.value)} />
                   </div>
                   <Button type="submit" disabled={creatingAgent}>
@@ -1651,9 +1766,12 @@ export function Admin() {
                             <td>{fmt(p.openExposure)} ({p.openBets} bets)</td>
                             <td>{p.blocked ? <Badge variant="destructive">Blocked</Badge> : <Badge variant="outline">Active</Badge>}</td>
                             <td onClick={(e) => e.stopPropagation()}>
-                              <Button size="sm" variant="outline" type="button" onClick={() => setDetailUser(p)}>
-                                Details
-                              </Button>
+                              <FundsControl userId={p.id} email={p.email} onAction={runAction} />
+                              <div className="admin-row-actions" style={{ marginTop: 6 }}>
+                                <Button size="sm" variant="outline" type="button" onClick={() => setDetailUser(p)}>
+                                  Details
+                                </Button>
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -1713,7 +1831,7 @@ export function Admin() {
                             <Input id="cu-commission" type="number" min={0} max={90} step={0.5} value={createCommission} onChange={(e) => setCreateCommission(e.target.value)} />
                           </div>
                           <div className="field">
-                            <Label htmlFor="cu-credit">Credit limit (demo credits)</Label>
+                            <Label htmlFor="cu-credit">Credit limit (credits)</Label>
                             <Input id="cu-credit" type="number" min={0} value={createCreditLimit} onChange={(e) => setCreateCreditLimit(e.target.value)} />
                           </div>
                         </>
@@ -1756,7 +1874,7 @@ export function Admin() {
                       </thead>
                       <tbody>
                         {filteredUsers.map((u) => (
-                          <AdminUserRow key={u.id} u={u} onAction={runAction} onDetails={setDetailUser} />
+                          <AdminUserRow key={u.id} u={u} agents={agentsList} masterAdminId={me?.id ?? null} onAction={runAction} onDetails={setDetailUser} />
                         ))}
                       </tbody>
                     </table>
@@ -1934,11 +2052,11 @@ export function Admin() {
                 <h2 className="section-title" style={{ marginTop: 0 }}>Risk &amp; Exposure</h2>
                 <div className="stat-grid">
                   <div className="stat-card">
-                    <div className="k">Total exposure (demo credits)</div>
+                    <div className="k">Total exposure (credits)</div>
                     <div className="v">{fmt(exposure?.totalExposure ?? overview?.openExposure)}</div>
                   </div>
                   <div className="stat-card">
-                    <div className="k">Site-wide max stake (demo credits)</div>
+                    <div className="k">Site-wide max stake (credits)</div>
                     <div className="v">{fmt(settings?.siteMaxStake)}</div>
                   </div>
                 </div>
@@ -1947,7 +2065,7 @@ export function Admin() {
                 )}
                 {settings && (
                   <p className="muted small">
-                    Per-bet limits: min {fmt(settings.minStake)} · max {fmt(settings.maxStake)} demo credits.
+                    Per-bet limits: min {fmt(settings.minStake)} · max {fmt(settings.maxStake)} credits.
                   </p>
                 )}
                 <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Exposure per event</h3>
@@ -2015,7 +2133,7 @@ export function Admin() {
                   <>
                     <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Liability ceiling</h3>
                     <div className="card">
-                      Ceiling: {fmt(risk.liabilityCeiling)} demo credits · Total open exposure: {fmt(risk.totalExposure)}
+                      Ceiling: {fmt(risk.liabilityCeiling)} credits · Total open exposure: {fmt(risk.totalExposure)}
                       {risk.liabilityBreached && <p style={{ color: '#f87171', fontWeight: 700, margin: '6px 0 0' }}>Liability ceiling breached — suspend markets or cut limits.</p>}
                       {!risk.liabilityBreached && risk.liabilityWarning && <p style={{ color: '#fbbf24', fontWeight: 700, margin: '6px 0 0' }}>Warning: open exposure is at 80% or more of the ceiling.</p>}
                       {!risk.liabilityWarning && <p className="muted small" style={{ margin: '6px 0 0' }}>Exposure is within the ceiling.</p>}
@@ -2115,7 +2233,7 @@ export function Admin() {
             {/* ---------------- Payments ---------------- */}
             {section === 'payments' && (
               <div>
-                <h2 className="section-title" style={{ marginTop: 0 }}>Top-up requests (demo credits)</h2>
+                <h2 className="section-title" style={{ marginTop: 0 }}>Top-up requests (credits)</h2>
                 <Tabs value={topupFilter} onValueChange={(v) => setTopupFilter(v as typeof topupFilter)} className="gap-0">
                   <TabsList aria-label="Top-up request filter">
                     <TabsTrigger value="all">All</TabsTrigger>
@@ -2125,7 +2243,7 @@ export function Admin() {
                 </Tabs>
                 {topups.length === 0 && (
                   <div className="admin-note" style={{ marginTop: 10 }}>
-                    No top-up requests yet — the endpoint may still be deploying. Users request demo credits from their Account page.
+                    No top-up requests yet — the endpoint may still be deploying. Users request credits from their Account page.
                   </div>
                 )}
                 {shownTopups.length === 0 && topups.length > 0 && (
@@ -2148,7 +2266,7 @@ export function Admin() {
                           {r.status}
                         </Badge>
                       </div>
-                      <div style={{ fontSize: 18, fontWeight: 800, marginTop: 6 }}>{fmt(r.amount)} demo credits</div>
+                      <div style={{ fontSize: 18, fontWeight: 800, marginTop: 6 }}>{fmt(r.amount)} credits</div>
                       {r.note && <p className="muted small" style={{ margin: '4px 0 0' }}>Note: {r.note}</p>}
                       {pending && (
                         <div style={{ marginTop: 10 }}>
@@ -2163,7 +2281,7 @@ export function Admin() {
                             />
                           </div>
                           <div className="admin-row-actions">
-                            <Button size="sm" type="button" onClick={() => void runAction(() => approveTopupRequest(r.id).then(() => undefined), `Top-up approved: ${fmt(r.amount)} demo credits to ${r.userEmail}.`)}>
+                            <Button size="sm" type="button" onClick={() => void runAction(() => approveTopupRequest(r.id).then(() => undefined), `Top-up approved: ${fmt(r.amount)} credits to ${r.userEmail}.`)}>
                               Approve
                             </Button>
                             <Button
@@ -2227,7 +2345,7 @@ export function Admin() {
                     <Input id="promo-desc" type="text" value={promoDesc} onChange={(e) => setPromoDesc(e.target.value)} placeholder="What is this bonus for?" />
                   </div>
                   <div className="field">
-                    <Label htmlFor="promo-bonus">Bonus amount (demo credits)</Label>
+                    <Label htmlFor="promo-bonus">Bonus amount (credits)</Label>
                     <Input id="promo-bonus" type="number" min={1} value={promoBonus} onChange={(e) => setPromoBonus(e.target.value)} required />
                   </div>
                   <Button type="submit" disabled={promoBusy}>
@@ -2245,7 +2363,7 @@ export function Admin() {
                       <div>
                         <strong>{p.title}</strong>
                         <div className="muted small">
-                          {p.description || 'No description'} · Bonus {fmt(p.bonusAmount)} demo credits · Created {fmtDate(p.createdAt)}
+                          {p.description || 'No description'} · Bonus {fmt(p.bonusAmount)} credits · Created {fmtDate(p.createdAt)}
                           {p.createdBy ? ` by ${p.createdBy}` : ''}
                         </div>
                       </div>
@@ -2284,7 +2402,7 @@ export function Admin() {
                           if (!uid) return
                           void runAction(
                             () => grantPromotion(p.id, uid).then(() => undefined),
-                            `Granted ${p.title} (+${fmt(p.bonusAmount)} demo credits).`,
+                            `Granted ${p.title} (+${fmt(p.bonusAmount)} credits).`,
                           )
                         }}
                       >
@@ -2315,7 +2433,7 @@ export function Admin() {
                 {!reports && (
                   <div className="admin-note">Reports endpoint not available yet — it will fill in once the backend deploy lands.</div>
                 )}
-                <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Daily turnover / GGR (demo credits)</h3>
+                <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Daily turnover / GGR (credits)</h3>
                 {!reports || reports.daily.length === 0 ? (
                   <div className="card muted">No daily data for this range.</div>
                 ) : (
@@ -2351,7 +2469,7 @@ export function Admin() {
                       <thead>
                         <tr>
                           <th>User</th>
-                          <th>Net (demo credits)</th>
+                          <th>Net (credits)</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -2374,7 +2492,7 @@ export function Admin() {
                       <thead>
                         <tr>
                           <th>User</th>
-                          <th>Net (demo credits)</th>
+                          <th>Net (credits)</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -2578,15 +2696,15 @@ export function Admin() {
                     <Input id="set-commission" type="number" min={0} step={0.1} value={fCommission} onChange={(e) => setFCommission(e.target.value)} />
                   </div>
                   <div className="field">
-                    <Label htmlFor="set-minstake">Min stake (demo credits)</Label>
+                    <Label htmlFor="set-minstake">Min stake (credits)</Label>
                     <Input id="set-minstake" type="number" min={0} value={fMinStake} onChange={(e) => setFMinStake(e.target.value)} />
                   </div>
                   <div className="field">
-                    <Label htmlFor="set-maxstake">Max stake per bet (demo credits)</Label>
+                    <Label htmlFor="set-maxstake">Max stake per bet (credits)</Label>
                     <Input id="set-maxstake" type="number" min={0} value={fMaxStake} onChange={(e) => setFMaxStake(e.target.value)} />
                   </div>
                   <div className="field">
-                    <Label htmlFor="set-sitemax">Site max stake (demo credits)</Label>
+                    <Label htmlFor="set-sitemax">Site max stake (credits)</Label>
                     <Input id="set-sitemax" type="number" min={0} value={fSiteMaxStake} onChange={(e) => setFSiteMaxStake(e.target.value)} />
                   </div>
                   <div className="field">
@@ -2594,11 +2712,11 @@ export function Admin() {
                     <Input id="set-commission-ceiling" type="number" min={0} max={90} step={1} value={fCommissionCeiling} onChange={(e) => setFCommissionCeiling(e.target.value)} />
                   </div>
                   <div className="field">
-                    <Label htmlFor="set-liability">Liability ceiling (demo credits — warns at 80%)</Label>
+                    <Label htmlFor="set-liability">Liability ceiling (credits — warns at 80%)</Label>
                     <Input id="set-liability" type="number" min={0} value={fLiabilityCeiling} onChange={(e) => setFLiabilityCeiling(e.target.value)} />
                   </div>
                   <div className="field">
-                    <Label htmlFor="set-sitemaxwin">Site max win per bet (demo credits)</Label>
+                    <Label htmlFor="set-sitemaxwin">Site max win per bet (credits)</Label>
                     <Input id="set-sitemaxwin" type="number" min={0} value={fSiteMaxWin} onChange={(e) => setFSiteMaxWin(e.target.value)} />
                   </div>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, fontWeight: 600 }}>
@@ -2607,7 +2725,7 @@ export function Admin() {
                   </label>
                   <div className="field" style={{ marginTop: 10 }}>
                     <Label htmlFor="set-announcement">Announcement banner text (empty = no banner)</Label>
-                    <Input id="set-announcement" type="text" value={fAnnouncement} onChange={(e) => setFAnnouncement(e.target.value)} placeholder="e.g. Demo maintenance tonight" />
+                    <Input id="set-announcement" type="text" value={fAnnouncement} onChange={(e) => setFAnnouncement(e.target.value)} placeholder="e.g. Maintenance tonight" />
                   </div>
                   {settingsSaved && <div className="card" style={{ marginBottom: 10 }}>{settingsSaved}</div>}
                   <Button type="submit" disabled={settingsBusy}>
@@ -2723,7 +2841,7 @@ export function Admin() {
             <DialogTitle>Void bet?</DialogTitle>
             <DialogDescription>
               {voidTarget
-                ? `Void ${voidTarget.selection} @ ${voidTarget.odds} for ${voidTarget.stake} demo credits? The stake will be refunded.`
+                ? `Void ${voidTarget.selection} @ ${voidTarget.odds} for ${voidTarget.stake} credits? The stake will be refunded.`
                 : 'Void this bet? The stake will be refunded.'}
             </DialogDescription>
           </DialogHeader>

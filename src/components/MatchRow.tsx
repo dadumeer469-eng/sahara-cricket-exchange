@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
-import { formatLeagueName, formatScore, formatStartTime } from '../api'
+import { formatLeagueName, formatStartTime } from '../api'
 import type { CricketEvent } from '../api'
+import { crexScoreLines } from '../crexScore'
 
 interface MatchRowProps {
   event: CricketEvent
@@ -10,7 +11,9 @@ interface MatchRowProps {
 
 export function MatchRow({ event, pinned, onTogglePin }: MatchRowProps) {
   const isLive = event.live || event.status === 'live'
-  const score = formatScore(event.score)
+  // Crex score only — formatScore cannot read the Crex object shape.
+  const scoreLines = crexScoreLines(event)
+  const score = scoreLines.join('  •  ')
   // Upcoming rows used to print the statusText ("Starts 2026-12-01 04:30 UTC"),
   // which duplicated the start time and made rows very tall — league, format
   // and venue are enough there. Live rows keep score, then status text.

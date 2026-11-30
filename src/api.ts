@@ -78,6 +78,25 @@ export interface ScoreInnings {
   declared?: boolean
 }
 
+/** One innings entry in the Crex object score shape. */
+export interface CrexScoreInningsEntry {
+  runs: number
+  wickets: number
+  overs: string | number
+  inningsId?: number
+  isDeclared?: boolean
+}
+
+/**
+ * The Crex score as the backend actually serves it: team1 = home team's
+ * innings, team2 = away team's innings, battingTeam = the side batting now.
+ */
+export interface CrexScoreObject {
+  team1?: CrexScoreInningsEntry[]
+  team2?: CrexScoreInningsEntry[]
+  battingTeam?: string
+}
+
 export interface CricketEvent {
   id: string
   sport: string
@@ -90,11 +109,27 @@ export interface CricketEvent {
   markets: Market[]
   real: boolean
   live: boolean
-  score?: ScoreInnings[] | string | null
+  score?: ScoreInnings[] | string | CrexScoreObject | null
   statusText?: string
   matchFormat?: string
   matchDesc?: string
   venue?: string
+  // Crex score-card fields (backend B-9; all optional — the frontend derives
+  // the same figures from `score` when the backend has not shipped them yet).
+  // `flagUrl` is rendered ONLY when Crex provides it; it is never guessed.
+  homeShort?: string | null
+  awayShort?: string | null
+  flagUrl?: string | null
+  crr?: number | null
+  target?: number | null
+  needsRuns?: number | null
+  dayNumber?: number | null
+  inningsLabel?: string | null
+  overNumber?: number | null
+  // Listing-gate flags (backend B-6; optional — the frontend computes the
+  // same gate from /sports/live-all + snapshot freshness when absent).
+  hasFreshScraped?: boolean
+  hasFancy?: boolean
 }
 
 export interface User {
@@ -139,8 +174,13 @@ export interface Offer {
   odds: number
   stake: number
   matched?: number
+  matchedStake?: number
+  unmatchedStake?: number
   status?: string
   created_at?: string
+  eventHome?: string
+  eventAway?: string
+  eventStatus?: string
 }
 
 export interface BookLevel {
@@ -154,7 +194,9 @@ export interface ExchangeBook {
   away: string
   status: string
   market: string
-  modelOdds: Record<string, number>
+  // NOTE: no modelOdds here on purpose (gap-analysis V-5 / F-2). Model odds
+  // are Crex-derived rates and must never reach a user-facing surface as a
+  // price. The server may still send the field; this client ignores it.
   book: Record<string, { availableToBack: BookLevel[]; availableToLay: BookLevel[]; totalMatched?: number }>
   totalMatched: number
   currency: string
@@ -184,6 +226,7 @@ export interface AdminStats {
 
 import type { ScrapedSnapshot } from './scraped'
 import type { LiveAllItem } from './multisport'
+import { pktDateString, pktTimeString, todayPktString } from './pktDate.ts'
 
 // ---------- Auth ----------
 
@@ -261,6 +304,41 @@ export async function fetchMyOffers(): Promise<Offer[]> {
   return request<Offer[]>('/exchange/my-offers')
 }
 
+// ---------- Per-team P/L positions (GET /exchange/positions, backend B-8) ----------
+
+// Returns the parsed JSON on success, or null when the endpoint is not
+// deployed yet (404) or the request fails — positions are an enhancement,
+// never a page-breaker. Callers fall back to the client stopgap in that
+// case (see src/positions.ts) and reconcile once the endpoint lands.
+export async function fetchPositions(eventId?: string): Promise<unknown | null> {
+  const q = eventId ? `?eventId=${encodeURIComponent(eventId)}` : ''
+  try {
+    return await request<unknown>(`/exchange/positions${q}`)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Fancy offer (backend B-5 shape): market 'Fancy', selection = the fancy
+ * row name, side 'no' | 'yes', odds = the scraped No/Yes price. Validated
+ * server-side against the fresh scraped fancy row (fresh ≤ 60s, row
+ * present, price within tolerance, row not settled) — 409 on refusal, and
+ * the caller shows the server's message verbatim.
+ */
+export async function placeFancyOffer(
+  eventId: string,
+  selection: string,
+  side: 'no' | 'yes',
+  odds: number,
+  stake: number,
+): Promise<{ offer: Offer; balance: number }> {
+  return request<{ offer: Offer; balance: number }>('/exchange/offer', {
+    method: 'POST',
+    body: JSON.stringify({ eventId, market: 'Fancy', selection, side, odds, stake }),
+  })
+}
+
 export async function cancelOffer(offerId: string): Promise<unknown> {
   return request<unknown>(`/exchange/cancel/${encodeURIComponent(offerId)}`, { method: 'POST' })
 }
@@ -270,7 +348,8 @@ export async function cancelOffer(offerId: string): Promise<unknown> {
 // The scraper pushes full-market snapshots to the backend; the frontend reads
 // the latest per match. Contract: ~/workspace/sahara-learning/SCRAPED_MARKET_SHAPE.md
 // The list is empty until the owner's PC scraper runs — that is normal, and
-// the market page falls back to our own model data in that case.
+// the market page then shows NO rates at all (no-rate = no-show, F-2):
+// empty cells + "Live rates unavailable — betting paused", never a model price.
 export async function fetchScrapedRates(): Promise<ScrapedSnapshot[]> {
   const data = await request<unknown>('/api/scraped-rates')
   return Array.isArray(data) ? (data as ScrapedSnapshot[]) : []
@@ -976,13 +1055,18 @@ export function formatScore(score: CricketEvent['score']): string {
 export function formatStartTime(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
-  const now = new Date()
-  const sameDay = d.toDateString() === now.toDateString()
-  const tomorrow = new Date(now)
-  tomorrow.setDate(now.getDate() + 1)
-  const isTomorrow = d.toDateString() === tomorrow.toDateString()
-  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  if (sameDay) return `Today ${time}`
-  if (isTomorrow) return `Tomorrow ${time}`
-  return `${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} ${time}`
+  // All times are Asia/Karachi (the user's timezone): a match starting
+  // 2026-12-01T04:30Z is TODAY 09:30 PKT, never "Tomorrow 04:30".
+  const day = pktDateString(d)
+  const today = todayPktString()
+  const tomorrow = pktDateString(new Date(Date.now() + 86_400_000))
+  const time = pktTimeString(iso) ?? ''
+  if (day === today) return `Today ${time}`
+  if (day === tomorrow) return `Tomorrow ${time}`
+  const datePart = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Karachi',
+    day: '2-digit',
+    month: 'short',
+  }).format(d)
+  return `${datePart} ${time}`
 }

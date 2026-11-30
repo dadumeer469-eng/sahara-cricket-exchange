@@ -1,8 +1,13 @@
+// In-Play — cricket ONLY, today ONLY (design-spec §4, F-1/F-3/F-4/F-7).
+// Same listing gate as Home: live rows must be Crex-live with a fresh
+// scraped snapshot + fancy rows; upcoming rows must start today (PKT).
 import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'
 import type { LiveAllItem } from '../multisport'
-import { groupMergedRows, mergeLiveRows, sportLabel } from '../multisport'
+import { groupMergedRows, mergeLiveRows, passesLiveGate } from '../multisport'
+import { isTodayPkt } from '../pktDate'
+import { useLiveList } from '../hooks/useLiveList'
 import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
 import { LiveMatchRow } from '../components/LiveMatchRow'
@@ -33,6 +38,7 @@ export function InPlay() {
   }, [])
 
   useAutoRefresh(load)
+  useLiveList(liveAll, setLiveAll)
 
   const togglePin = useCallback((key: string) => {
     setPins((prev) => {
@@ -44,11 +50,13 @@ export function InPlay() {
   }, [])
 
   // MERGE, don't duplicate: a cricket match in both feeds is one row.
+  // Then the listing gate: Crex-live + fresh scraped snapshot + fancy.
   const merged = mergeLiveRows(events, liveAll)
-  const sections = groupMergedRows(merged)
-  const liveCount = merged.length
+  const liveRows = merged.filter(passesLiveGate)
+  const sections = groupMergedRows(liveRows)
+  const liveCount = liveRows.length
   const upcoming = events
-    .filter((e) => e.status === 'upcoming')
+    .filter((e) => e.status === 'upcoming' && isTodayPkt(e.startTime))
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
   const orderedUpcoming = [...upcoming].sort((a, b) => {
     const aPinned = pins.has(a.id) ? 0 : 1
@@ -59,7 +67,7 @@ export function InPlay() {
   const tickerText = !loaded
     ? 'Loading live matches…'
     : liveCount > 0
-      ? `Live now: ${merged[0].home} vs ${merged[0].away} — ${liveCount} live match${liveCount === 1 ? '' : 'es'} across ${sections.length} sport${sections.length === 1 ? '' : 's'}`
+      ? `Live now: ${liveRows[0].home} vs ${liveRows[0].away} — ${liveCount} live match${liveCount === 1 ? '' : 'es'}`
       : 'No live match right now — upcoming fixtures below.'
 
   return (
@@ -84,11 +92,10 @@ export function InPlay() {
           return aPinned - bPinned
         })
         return (
-          <section key={section.sport} aria-label={`${sportLabel(section.sport)} live matches`}>
+          <section key={section.sport} aria-label="Cricket live matches">
             <div className="sport-section-head">
-              {sportLabel(section.sport)}
+              Cricket
               <span className="count">{rows.length}</span>
-              <span className="live-count">● LIVE</span>
             </div>
             <div className="match-list">
               {rows.map((row) => (
@@ -114,8 +121,8 @@ export function InPlay() {
       )}
       <p className="muted small" style={{ marginTop: 12 }}>
         Tap a match to open its market. Tap the pin to keep a match at the top of your list.
-        Live scores and odds come from the reference exchange while the scraper is running;
-        cricket scores fall back to the match feed when they are not.
+        Scores come from the live match feed; odds come from the reference exchange while
+        the scraper is running.
       </p>
     </div>
   )

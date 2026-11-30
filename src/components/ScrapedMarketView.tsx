@@ -1,54 +1,80 @@
-import { useState } from 'react'
+// The live reference-market display (design-spec §3.5–§3.7, §5.2, §7.1).
+//
+// Sources, kept strictly apart (§0.1):
+//   - ALL prices / amounts / Matched / win-% / ball-by-ball: SCRAPER only.
+//   - Score: NEVER rendered here — the Crex ScoreCard sits above this view.
+//   - P/L sub-rows: the user's OWN backend positions only.
+//
+// States:
+//   - stale (no fresh snapshot): every price cell is emptied ("—",
+//     non-tappable), Matched -> "—", win-%/chips hidden, fancy NAMES stay
+//     visible without prices (§5.4). Never a model price.
+//   - suspended / ballRunning: overlay label spanning BOTH cells of the
+//     row ("Suspend" on Match Odds/Bookmaker, "Ball Running" on fancy
+//     rows, unless the data distinguishes — §5.2). Cells non-tappable.
+//   - no bookmaker section in the snapshot: an honest "no bookmaker feed"
+//     note — never synthesised Suspend rows (F-2 / gap F-5).
+//   - fancy No/Yes cells are BETTABLE (F-6): they open the slip with
+//     market 'Fancy', side no/yes, odds = the scraped price.
+import { Fragment, useState } from 'react'
 import { formatLeagueName } from '../api'
 import {
   ballClass,
-  ordinal,
+  fancyRowsForTab,
   scrapedBookmaker,
   scrapedFancyRows,
   scrapedMatchOdds,
-  scrapedScoreLines,
 } from '../scraped'
-import type { ScrapedData } from '../scraped'
-import { scoreFromScraped } from '../multisport'
-import type { LiveSport } from '../multisport'
-import { Badge } from './ui/badge'
-import { Tabs, TabsList, TabsTrigger } from './ui/tabs'
-import type { FancyCat } from '../scraped'
+import type { FancyCat, FancyDisplayRow, FancyFilterTab, ScrapedData } from '../scraped'
+import { findIfWins, formatRs, plClass } from '../positions'
+import type { PositionGroup } from '../positions'
 
 const PREMIUM_TABS: FancyCat[] = ['Popular', 'Match', 'Innings', 'Over', 'Batsman']
-const FANCY_TABS = ['All', 'Fancy', 'Ball by Ball', 'Khadda', 'Lottery', 'Odd-Even']
+const FANCY_TABS: FancyFilterTab[] = ['All', 'Fancy', 'Ball by Ball', 'Khadda', 'Lottery', 'Odd-Even']
 
 export interface SlipRequest {
   marketName: string
   selection: string
-  side: 'back' | 'lay'
+  side: 'back' | 'lay' | 'no' | 'yes'
   odds: number
 }
 
 interface ScrapedMarketViewProps {
-  data: ScrapedData
+  /** Fresh snapshot data, or the last-known data in stale mode (prices emptied). */
+  data: ScrapedData | null
   home: string
   away: string
   league?: string | null
   venue?: string | null
   matchFormat?: string | null
   statusText?: string | null
-  sport: LiveSport
-  /** Crex score text, shown only when the snapshot carries no score. */
-  crexScoreText?: string | null
+  /** Selection names for the no-rates table (from the event's Match Winner market). */
+  selectionNames: string[]
   marketOpen: boolean
   maintenanceMode: boolean
+  /** True when no FRESH snapshot exists — prices render as "—". */
+  stale: boolean
+  eventId: string
+  /** Logged-in user's positions; undefined/null = logged out (no sub-rows). */
+  positions?: PositionGroup[] | null
   onOpenSlip: (slip: SlipRequest) => void
 }
 
-/**
- * The live reference-market display: score header (runs, wickets fallen AND
- * remaining, overs, status), win-% bar, ball-by-ball, Match Odds with prices
- * AND amounts + Matched total, Bookmaker, Fancy rows No/Yes + Premium tabs.
- * Missing sections render as absent, never blank and never a crash. Used by
- * the cricket market page (fresh snapshot overlay) and the scraped-only
- * market page (football / tennis / other).
- */
+interface OddsRow {
+  team: string
+  backPrice: number | null
+  backAmount: string | null
+  layPrice: number | null
+  layAmount: string | null
+  suspended: boolean
+  ballRunning: boolean
+}
+
+function suspendLabel(ballRunning: boolean, isFancy: boolean): string {
+  if (ballRunning) return 'Ball Running'
+  return isFancy ? 'Ball Running' : 'Suspend'
+}
+
 export function ScrapedMarketView({
   data,
   home,
@@ -57,49 +83,138 @@ export function ScrapedMarketView({
   venue,
   matchFormat,
   statusText,
-  sport,
-  crexScoreText,
+  selectionNames,
   marketOpen,
   maintenanceMode,
+  stale,
+  eventId,
+  positions,
   onOpenSlip,
 }: ScrapedMarketViewProps) {
+  const [mainTab, setMainTab] = useState<'fancy' | 'premium'>('fancy')
   const [premiumTab, setPremiumTab] = useState<'All' | FancyCat>('All')
-  const [fancyTab, setFancyTab] = useState<string>('All')
+  const [fancyTab, setFancyTab] = useState<FancyFilterTab>('All')
+  const [showBookmakerInfo, setShowBookmakerInfo] = useState(false)
+  const [showAllOvers, setShowAllOvers] = useState(false)
 
   const sOdds = scrapedMatchOdds(data)
   const sBook = scrapedBookmaker(data)
   const sFancy = scrapedFancyRows(data)
-  const sScore = scrapedScoreLines(data)
-  const scoreDisplay = scoreFromScraped(data, sport)
 
-  const oddsSelections = (sOdds?.selections ?? []).map((s) => ({
+  const oddsSelections: OddsRow[] = (sOdds?.selections ?? []).map((s) => ({
     team: s.team,
     backPrice: s.back?.price ?? null,
     backAmount: s.back?.amount ?? null,
     layPrice: s.lay?.price ?? null,
     layAmount: s.lay?.amount ?? null,
     suspended: s.suspended,
+    ballRunning: s.ballRunning === true,
   }))
-  const matchedText = sOdds?.matched ?? '—'
-  const bookmakerRows = sBook
-    ? sBook.selections.map((s) => ({
-        team: s.team,
-        backPrice: s.back?.price ?? null,
-        layPrice: s.lay?.price ?? null,
-        suspended: s.suspended,
-      }))
-    : oddsSelections.map((s) => ({ team: s.team, backPrice: null, layPrice: null, suspended: true }))
+  // No-rates mode: selection names only, every cell "—" (no numbers invented).
+  const displayOdds: OddsRow[] =
+    oddsSelections.length > 0
+      ? oddsSelections
+      : selectionNames.map((team) => ({
+          team,
+          backPrice: null,
+          backAmount: null,
+          layPrice: null,
+          layAmount: null,
+          suspended: false,
+          ballRunning: false,
+        }))
+  const matchedText = stale ? '—' : (sOdds?.matched ?? '—')
+  const bookmakerRows: OddsRow[] = (sBook?.selections ?? []).map((s) => ({
+    team: s.team,
+    backPrice: s.back?.price ?? null,
+    backAmount: null,
+    layPrice: s.lay?.price ?? null,
+    layAmount: null,
+    suspended: s.suspended,
+    ballRunning: s.ballRunning === true,
+  }))
 
   const premiumVisible: Array<'All' | FancyCat> = [
     'All',
     ...PREMIUM_TABS.filter((t) => sFancy.some((m) => m.category === t)),
   ]
-  const fancyFiltered =
-    premiumTab === 'All' ? sFancy : sFancy.filter((m) => m.category === premiumTab)
-  const fancyShown = fancyTab === 'All' || fancyTab === 'Fancy' ? fancyFiltered : []
+  const fancyByFilter = fancyRowsForTab(sFancy, fancyTab)
+  const fancyShown =
+    mainTab === 'fancy'
+      ? fancyByFilter
+      : premiumTab === 'All'
+        ? sFancy
+        : sFancy.filter((m) => m.category === premiumTab)
+
+  const plFor = (market: string, selection: string): number | null =>
+    findIfWins(positions ?? null, eventId, market, selection)
+
+  // The ScoreCard owns start times (in PKT) — a Crex "Starts … UTC"
+  // sentence here would contradict it, so it is not repeated. Other
+  // status text (e.g. "Match Stopped" on a live match) still shows.
+  const statusLine =
+    statusText && !statusText.startsWith('Starts ') ? statusText : ''
+
+  const renderPlRow = (market: string, team: string, cream: boolean) => {
+    if (!positions) return null
+    const ifWins = plFor(market, team)
+    if (ifWins === null) return null
+    return (
+      <tr key={`${team}-pl`} className={`pl-row${cream ? ' cream' : ''}`}>
+        <td colSpan={3}>
+          <span className="pl-label">If {team} wins:</span>{' '}
+          <span className={`pl-value pl-${plClass(ifWins)}`}>{formatRs(ifWins)}</span>
+        </td>
+      </tr>
+    )
+  }
+
+  const oddsCell = (
+    row: OddsRow,
+    side: 'back' | 'lay',
+    opts: { bookmaker?: boolean } = {},
+  ) => {
+    const price = side === 'back' ? row.backPrice : row.layPrice
+    const amount = side === 'back' ? row.backAmount : row.layAmount
+    const off = row.suspended || row.ballRunning
+    const noPrice = price === null
+    if (opts.bookmaker) {
+      // Bookmaker prices are display-only: there is no validated bookmaker
+      // offer path (POST /bets takes unvalidated model odds — backend B-1),
+      // so these cells never open a slip.
+      return (
+        <button type="button" className={`odds-cell static${side === 'lay' ? ' lay' : ''}`} disabled>
+          <span className="price">{stale || noPrice ? '—' : price}</span>
+        </button>
+      )
+    }
+    const disabled =
+      !marketOpen || maintenanceMode || stale || off || noPrice
+    return (
+      <button
+        type="button"
+        className={`odds-cell${side === 'lay' ? ' lay' : ''}${off ? ' suspended' : ''}`}
+        disabled={disabled}
+        aria-disabled={disabled}
+        onClick={() =>
+          price !== null &&
+          !off &&
+          onOpenSlip({
+            marketName: 'Match Winner',
+            selection: row.team,
+            side,
+            odds: price,
+          })
+        }
+      >
+        <span className="price">{stale || noPrice ? '—' : price}</span>
+        {!off && <span className="amount">{stale ? '' : (amount ?? '')}</span>}
+      </button>
+    )
+  }
 
   return (
-    <div>
+    <div className="market-canvas">
       <div className="market-head">
         <h1>
           {home} vs {away}
@@ -107,65 +222,53 @@ export function ScrapedMarketView({
         <div className="meta">
           {league ? `${formatLeagueName(league)} · ` : ''}
           {matchFormat ? `${matchFormat} · ` : ''}
-          {statusText || ''}
+          {statusLine}
           {venue ? ` · ${venue}` : ''}
         </div>
-        {scoreDisplay ? (
-          <div className="meta" style={{ marginTop: 4, color: 'var(--text)', fontWeight: 700 }}>
-            {scoreDisplay.lines.join('  •  ')}
-          </div>
-        ) : (
-          crexScoreText && (
-            <div className="meta" style={{ marginTop: 4, color: 'var(--text)', fontWeight: 700 }}>
-              {crexScoreText}
-            </div>
-          )
-        )}
-        {(scoreDisplay?.statusText || sScore?.statusText) && (
-          <div className="meta" style={{ marginTop: 4 }}>
-            {scoreDisplay?.statusText ?? sScore?.statusText}
-          </div>
-        )}
       </div>
 
-      {(data.winProbability?.length ?? 0) > 0 || (data.ballByBall?.length ?? 0) > 0 ? (
-        <div>
-          {data.winProbability && data.winProbability.length > 0 && (
-            <div className="winprob">
-              <div className="winprob-labels">
-                {data.winProbability.map((w) => (
-                  <span key={w.team}>
-                    {w.team} <strong>{w.pct}%</strong>
-                  </span>
-                ))}
-              </div>
-              <div className="winprob-bar">
-                {data.winProbability.map((w, i) => (
-                  <span
-                    key={w.team}
-                    className={`winprob-seg ${i === 0 ? 'first' : 'second'}`}
-                    style={{ width: `${w.pct}%` }}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-          {data.ballByBall && data.ballByBall.length > 0 && (
-            <div className="bbb">
-              {data.ballByBall.map((ov) => (
-                <div className="bbb-over" key={ov.over}>
-                  <span className="bbb-label">{ordinal(ov.over)}</span>
-                  {ov.balls.map((b, i) => (
-                    <span key={`${ov.over}-${i}`} className={`bbb-ball ${ballClass(b)}`}>
-                      {b}
-                    </span>
-                  ))}
-                </div>
+      {/* ---- Win-% bar + ball-by-ball chips [SCRAPER] — hidden when stale ---- */}
+      {!stale && (data?.winProbability?.length ?? 0) > 0 && (
+        <div className="winprob">
+          <div className="winprob-labels">
+            {data!.winProbability!.map((w, i) => (
+              <span key={w.team}>
+                {i === 0 ? `${w.team} ` : ''}
+                <strong>{w.pct}%</strong>
+                {i !== 0 ? ` ${w.team}` : ''}
+              </span>
+            ))}
+          </div>
+          <div className="winprob-bar">
+            {data!.winProbability!.map((w, i) => (
+              <span
+                key={w.team}
+                className={`winprob-seg ${i === 0 ? 'first' : 'second'}`}
+                style={{ width: `${w.pct}%` }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+      {!stale && (data?.ballByBall?.length ?? 0) > 0 && (
+        <div className="bbb">
+          {(showAllOvers ? data!.ballByBall! : data!.ballByBall!.slice(0, 2)).map((ov) => (
+            <div className="bbb-over" key={ov.over}>
+              <span className="bbb-label">Over {ov.over}</span>
+              {ov.balls.map((b, i) => (
+                <span key={`${ov.over}-${i}`} className={`bbb-ball ${ballClass(b)}`}>
+                  {b}
+                </span>
               ))}
             </div>
+          ))}
+          {!showAllOvers && data!.ballByBall!.length > 2 && (
+            <button type="button" className="bbb-more" onClick={() => setShowAllOvers(true)}>
+              More overs ›
+            </button>
           )}
         </div>
-      ) : null}
+      )}
 
       {/* ---- Match Odds ---- */}
       <div className="odds-pill-row">
@@ -180,8 +283,13 @@ export function ScrapedMarketView({
         </span>
       </div>
 
-      {oddsSelections.length > 0 ? (
+      {displayOdds.length > 0 ? (
         <table className="odds-table" aria-label="Match Odds">
+          <colgroup>
+            <col className="col-team" />
+            <col className="col-price" />
+            <col className="col-price" />
+          </colgroup>
           <thead>
             <tr>
               <th className="team-h">Selection</th>
@@ -190,43 +298,27 @@ export function ScrapedMarketView({
             </tr>
           </thead>
           <tbody>
-            {oddsSelections.map((row) => (
-              <tr key={row.team}>
-                <td className="team-cell">{row.team}</td>
-                <td>
-                  <button
-                    type="button"
-                    className={`odds-cell${row.suspended ? ' suspended' : ''}`}
-                    disabled={!marketOpen || maintenanceMode || row.suspended || row.backPrice === null}
-                    onClick={() =>
-                      row.backPrice !== null &&
-                      onOpenSlip({ marketName: 'Match Winner', selection: row.team, side: 'back', odds: row.backPrice })
-                    }
-                  >
-                    <span className="price">
-                      {row.suspended ? 'Suspend' : row.backPrice === null ? '—' : row.backPrice}
-                    </span>
-                    {!row.suspended && <span className="amount">{row.backAmount ?? '—'}</span>}
-                  </button>
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    className={`odds-cell lay${row.suspended ? ' suspended' : ''}`}
-                    disabled={!marketOpen || maintenanceMode || row.suspended || row.layPrice === null}
-                    onClick={() =>
-                      row.layPrice !== null &&
-                      onOpenSlip({ marketName: 'Match Winner', selection: row.team, side: 'lay', odds: row.layPrice })
-                    }
-                  >
-                    <span className="price">
-                      {row.suspended ? 'Suspend' : row.layPrice === null ? '—' : row.layPrice}
-                    </span>
-                    {!row.suspended && <span className="amount">{row.layAmount ?? '—'}</span>}
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {displayOdds.map((row) => {
+              const off = row.suspended || row.ballRunning
+              return (
+                <Fragment key={row.team}>
+                  <tr>
+                    <td className="team-cell">{row.team}</td>
+                    {off ? (
+                      <td colSpan={2} className="suspend-cell" aria-disabled="true">
+                        <span className="suspend-label">{suspendLabel(row.ballRunning, false)}</span>
+                      </td>
+                    ) : (
+                      <>
+                        <td>{oddsCell(row, 'back')}</td>
+                        <td>{oddsCell(row, 'lay')}</td>
+                      </>
+                    )}
+                  </tr>
+                  {renderPlRow('Match Winner', row.team, false)}
+                </Fragment>
+              )
+            })}
           </tbody>
         </table>
       ) : (
@@ -238,121 +330,229 @@ export function ScrapedMarketView({
 
       {/* ---- Bookmaker Market ---- */}
       <div className="market-section">
-        <div className="section-header navy">
+        <div className="section-header bookmaker-bar">
           <span>Bookmaker Market</span>
           <span className="sub">Zero Commission</span>
         </div>
-        <table className="odds-table" aria-label="Bookmaker Market">
-          <thead>
-            <tr>
-              <th className="team-h">Selection</th>
-              <th className="back-h">Back</th>
-              <th className="lay-h">Lay</th>
-            </tr>
-          </thead>
-          <tbody>
-            {bookmakerRows.map((row) => {
-              const backOff = row.suspended || row.backPrice === null
-              const layOff = row.suspended || row.layPrice === null
-              return (
-                <tr key={row.team}>
-                  <td className="team-cell">{row.team}</td>
-                  <td>
-                    <button type="button" className={backOff ? 'odds-cell suspended' : 'odds-cell static'} disabled>
-                      <span className="price">{backOff ? 'Suspend' : row.backPrice}</span>
-                    </button>
-                  </td>
-                  <td>
-                    <button type="button" className={layOff ? 'odds-cell lay suspended' : 'odds-cell lay static'} disabled>
-                      <span className="price">{layOff ? 'Suspend' : row.layPrice}</span>
-                    </button>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-        {!sBook && (
+        <div className="bookmaker-sub">
+          <span>Bookmaker</span>
+          <button
+            type="button"
+            className="info-btn"
+            aria-label="About Bookmaker"
+            onClick={() => setShowBookmakerInfo((v) => !v)}
+          >
+            ⓘ
+          </button>
+        </div>
+        {showBookmakerInfo && (
+          <p className="muted small" style={{ margin: '6px 2px' }}>
+            Operator-priced market. Prices set by the house, not matched between users.
+          </p>
+        )}
+        {sBook ? (
+          <table className="odds-table bookmaker-table" aria-label="Bookmaker Market">
+            <colgroup>
+              <col className="col-team" />
+              <col className="col-price" />
+              <col className="col-price" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="team-h">Selection</th>
+                <th className="back-h">Back</th>
+                <th className="lay-h">Lay</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bookmakerRows.map((row) => {
+                const off = row.suspended || row.ballRunning
+                return (
+                  <Fragment key={row.team}>
+                    <tr>
+                      <td className="team-cell">{row.team}</td>
+                      {off ? (
+                        <td colSpan={2} className="suspend-cell" aria-disabled="true">
+                          <span className="suspend-label">{suspendLabel(row.ballRunning, false)}</span>
+                        </td>
+                      ) : (
+                        <>
+                          <td>{oddsCell(row, 'back', { bookmaker: true })}</td>
+                          <td>{oddsCell(row, 'lay', { bookmaker: true })}</td>
+                        </>
+                      )}
+                    </tr>
+                    {renderPlRow('Bookmaker', row.team, true)}
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </table>
+        ) : (
           <p className="muted small" style={{ margin: '6px 2px 0' }}>
-            Bookmaker prices are suspended — there is no bookmaker feed for this match.
+            No bookmaker feed for this match.
           </p>
         )}
       </div>
 
-      {/* ---- Fancy Bet ---- */}
+      {/* ---- Fancy Bet / Premium Cricket ---- */}
       <div className="market-section">
-        <div className="section-header teal">
-          <span>Fancy Bet</span>
-          <span className="sub">{sFancy.length > 0 ? 'Live prices — amounts as shown' : 'Odds only — no invented amounts'}</span>
-        </div>
-        <p className="muted small" style={{ margin: '8px 2px 0' }}>
-          Fancy prices are shown for reference — only Match Winner offers can be placed.
-        </p>
-        <Tabs value={fancyTab} onValueChange={setFancyTab} className="my-2.5 gap-0">
-          <TabsList aria-label="Fancy categories">
-            {FANCY_TABS.map((t) => (
-              <TabsTrigger
-                key={t}
-                value={t}
-                className="data-active:border-[var(--teal)] data-active:bg-[var(--teal)]"
-              >
-                {t}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-
-        <div className="flex items-center gap-2" style={{ margin: '10px 0' }}>
-          <span className="small" style={{ fontWeight: 800, color: 'var(--orange)', whiteSpace: 'nowrap' }}>
-            Premium Cricket
-          </span>
-          <Tabs
-            value={premiumTab}
-            onValueChange={(v) => setPremiumTab(v as 'All' | FancyCat)}
-            className="min-w-0 flex-1 gap-0"
+        <div className="fancy-tabs-head">
+          <button
+            type="button"
+            className={`fancy-main-tab fancy-tab${mainTab === 'fancy' ? ' active' : ''}`}
+            onClick={() => setMainTab('fancy')}
           >
-            <TabsList aria-label="Premium Cricket">
-              {premiumVisible.map((t) => (
-                <TabsTrigger key={t} value={t}>
-                  {t}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+            Fancy Bet
+          </button>
+          <button
+            type="button"
+            className={`fancy-main-tab premium-tab${mainTab === 'premium' ? ' active' : ''}`}
+            onClick={() => setMainTab('premium')}
+          >
+            Premium Cricket
+          </button>
+          <span className="fancy-info" aria-hidden="true">
+            ⓘ
+          </span>
         </div>
 
-        {fancyTab !== 'All' && fancyTab !== 'Fancy' && (
-          <div className="card muted">
-            No markets in the “{fancyTab}” category — fancy markets come from live limited-overs matches.
-          </div>
-        )}
-        {(fancyTab === 'All' || fancyTab === 'Fancy') &&
-          fancyShown.map((m, idx) => (
-            <div className="fancy-row" key={`${m.name}-${idx}`}>
-              <div className="fancy-name">
-                {m.name}
-                {m.line !== undefined && <span className="line">Line {m.line}</span>}
-                {m.settled && m.result && <span className="line">Result: {m.result}</span>}
-              </div>
-              {m.settled && <Badge variant="outline">Settled</Badge>}
-              {/* Display-only: the backend accepts Match Winner offers only,
-                  so fancy cells never open a bet slip. */}
-              <div className="fancy-btn no static" aria-hidden="true">
-                <span className="side-label">No</span>
-                {m.no ? m.no.price : '—'}
-                {m.no?.amount && <span className="amount">{m.no.amount}</span>}
-              </div>
-              <div className="fancy-btn yes static" aria-hidden="true">
-                <span className="side-label">Yes</span>
-                {m.yes ? m.yes.price : '—'}
-                {m.yes?.amount && <span className="amount">{m.yes.amount}</span>}
-              </div>
+        {mainTab === 'fancy' ? (
+          <>
+            <div className="fancy-filter-strip" role="tablist" aria-label="Fancy categories">
+              {FANCY_TABS.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={fancyTab === t}
+                  className={`fancy-filter-tab${fancyTab === t ? ' active' : ''}`}
+                  onClick={() => setFancyTab(t)}
+                >
+                  {t}
+                </button>
+              ))}
             </div>
-          ))}
-        {(fancyTab === 'All' || fancyTab === 'Fancy') && fancyShown.length === 0 && (
-          <div className="card muted">No fancy markets in this category for this match.</div>
+            <div className="fancy-colheads">
+              <span className="fancy-colhead-name" />
+              <span className="fancy-colhead">No</span>
+              <span className="fancy-colhead">Yes</span>
+            </div>
+            {fancyShown.length === 0 && (
+              <div className="card muted">
+                {sFancy.length === 0
+                  ? 'No fancy markets for this match.'
+                  : `No markets in the “${fancyTab}” category for this match.`}
+              </div>
+            )}
+            {fancyShown.map((m, idx) => (
+              <FancyRow
+                key={`${m.name}-${idx}`}
+                row={m}
+                stale={stale}
+                disabled={!marketOpen || maintenanceMode}
+                onOpenSlip={onOpenSlip}
+              />
+            ))}
+          </>
+        ) : (
+          <>
+            <div className="fancy-filter-strip" role="tablist" aria-label="Premium Cricket">
+              {premiumVisible.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={premiumTab === t}
+                  className={`fancy-filter-tab${premiumTab === t ? ' active' : ''}`}
+                  onClick={() => setPremiumTab(t)}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            <div className="fancy-colheads">
+              <span className="fancy-colhead-name" />
+              <span className="fancy-colhead">No</span>
+              <span className="fancy-colhead">Yes</span>
+            </div>
+            {fancyShown.length === 0 && (
+              <div className="card muted">No premium markets for this match.</div>
+            )}
+            {fancyShown.map((m, idx) => (
+              <FancyRow
+                key={`${m.name}-${idx}`}
+                row={m}
+                stale={stale}
+                disabled={!marketOpen || maintenanceMode}
+                onOpenSlip={onOpenSlip}
+              />
+            ))}
+          </>
         )}
       </div>
+    </div>
+  )
+}
+
+function FancyRow({
+  row: m,
+  stale,
+  disabled,
+  onOpenSlip,
+}: {
+  row: FancyDisplayRow
+  stale: boolean
+  disabled: boolean
+  onOpenSlip: (slip: SlipRequest) => void
+}) {
+  const off = m.suspended || m.ballRunning
+  const canBet = !disabled && !stale && !off && !m.settled
+  const noPrice = m.no?.price ?? null
+  const yesPrice = m.yes?.price ?? null
+  return (
+    <div className="fancy-row">
+      <div className="fancy-name">
+        {m.name}
+        {m.line !== undefined && <span className="line">Line {m.line}</span>}
+        {m.settled && m.result && <span className="line result">Result: {m.result}</span>}
+      </div>
+      {off ? (
+        <div className="fancy-suspend" aria-disabled="true">
+          <span className="suspend-label">{suspendLabel(m.ballRunning, true)}</span>
+        </div>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="fancy-btn no"
+            disabled={!canBet || noPrice === null}
+            aria-disabled={!canBet || noPrice === null}
+            onClick={() =>
+              noPrice !== null &&
+              onOpenSlip({ marketName: 'Fancy', selection: m.name, side: 'no', odds: noPrice })
+            }
+          >
+            <span className="side-label">No</span>
+            {m.settled || stale ? '—' : (noPrice ?? '—')}
+            {!m.settled && !stale && m.no?.amount && <span className="amount">{m.no.amount}</span>}
+          </button>
+          <button
+            type="button"
+            className="fancy-btn yes"
+            disabled={!canBet || yesPrice === null}
+            aria-disabled={!canBet || yesPrice === null}
+            onClick={() =>
+              yesPrice !== null &&
+              onOpenSlip({ marketName: 'Fancy', selection: m.name, side: 'yes', odds: yesPrice })
+            }
+          >
+            <span className="side-label">Yes</span>
+            {m.settled || stale ? '—' : (yesPrice ?? '—')}
+            {!m.settled && !stale && m.yes?.amount && <span className="amount">{m.yes.amount}</span>}
+          </button>
+        </>
+      )}
     </div>
   )
 }

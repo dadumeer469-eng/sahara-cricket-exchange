@@ -11,6 +11,7 @@ import {
   mergeLiveRows,
   normaliseSport,
   oddsForRow,
+  passesLiveGate,
   scoreForRow,
   scoreFromCrex,
   scoreFromScraped,
@@ -83,6 +84,9 @@ const scrapedNzInd = {
         { team: 'India', back: { price: 2.05, amount: '420' }, lay: { price: 2.1, amount: '260' }, suspended: false },
       ],
     },
+    fancy: [
+      { name: '20 Over NZ', no: { price: 1.9, amount: '100' }, yes: { price: 2.0, amount: '90' }, result: null },
+    ],
   },
 }
 
@@ -196,35 +200,27 @@ check('scraped all-out line shows no remaining', (() => {
 const merged = mergeLiveRows([crexNzInd], [scrapedNzInd, football, tennis, misparsed])
 check('cricket in both feeds merges to ONE row', merged.filter((r) => r.home === 'New Zealand').length === 1)
 check('merged row keeps Crex base + scraped overlay', merged[0].crexEvent?.id === 'cbz-1001' && merged[0].liveItem?.matchKey === 'new-zealand-vs-india')
-check('scraped-only rows kept (football/tennis/other)', merged.length === 4)
+check('merged row is marked Crex-live', merged[0].crexLive === true)
+check('non-cricket feed items are DROPPED from the merge (cricket only)', merged.length === 1, `merged=${merged.length}`)
 
 const sections = groupMergedRows(merged)
 check(
-  'sections in order cricket, football, tennis, other',
-  sections.map((s) => s.sport).join(',') === 'cricket,football,tennis,other',
+  'sections are cricket only',
+  sections.map((s) => s.sport).join(',') === 'cricket',
   sections.map((s) => s.sport).join(','),
 )
 
 const nzRow = merged.find((r) => r.home === 'New Zealand')
 const nzScore = nzRow ? scoreForRow(nzRow) : null
-check('merged row score prefers fresh scraped snapshot', !!nzScore && nzScore.lines[0].includes('112/5') && nzScore.lines[0].includes('5 wkts left'), nzScore?.lines[0])
+check('merged row score is Crex-only (scraped score never drives score UI)', !!nzScore && nzScore.lines[0] === 'NZ 112/5 (16.0 ov) · 5 wkts left', nzScore?.lines[0])
 check('merged row has fresh odds', !!nzRow && (oddsForRow(nzRow)?.length ?? 0) === 2)
-
-const footRow = merged.find((r) => r.home === 'Cagliari')
-const footScore = footRow ? scoreForRow(footRow) : null
-check('football score shows goals, no wickets invented', !!footScore && footScore.lines.join(' ').includes('CAG 1') && !footScore.lines.join(' ').includes('wkts'), footScore?.lines.join(' | '))
-check('football status text kept', !!footScore && footScore.statusText === 'Cagliari lead AC Milan 1-0')
-
-const tennisRow = merged.find((r) => r.home === 'Rencheli, A')
-check('tennis row with no score renders WITHOUT a score line', !!tennisRow && scoreForRow(tennisRow) === null)
-check('tennis row still has odds', !!tennisRow && (oddsForRow(tennisRow)?.length ?? 0) === 2)
-
-const otherRow = merged.find((r) => r.home === 'over')
-check('mis-parsed row has no score and no odds (nothing invented)', !!otherRow && scoreForRow(otherRow) === null && oddsForRow(otherRow) === null)
+check('merged row passes the listing gate (Crex-live + fresh snapshot + fancy)', !!nzRow && passesLiveGate(nzRow))
 
 const staleRow = mergeLiveRows([], [staleCricket])[0]
 check('stale snapshot: no live odds', oddsForRow(staleRow) === null)
 check('stale snapshot: no live score', scoreForRow(staleRow) === null)
+check('scraped-only row never passes the listing gate (no Crex event)', passesLiveGate(staleRow) === false)
+check('scraped-only row is NOT Crex-live', staleRow.crexLive === false)
 
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed === 0 ? 0 : 1)

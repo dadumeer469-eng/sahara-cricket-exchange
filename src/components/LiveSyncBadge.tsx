@@ -1,11 +1,22 @@
-// LiveSyncBadge — small status pill for the market page: shows whether
-// the live WebSocket feed is connected ("Live Sync Active") or still
-// connecting. Only rendered for live matches — the feed only matters
-// while a match is actually in progress.
+// Live-sync badge (design-spec §5.1) — a FACT, not a vibe.
+//   Shown ONLY when BOTH hold: (a) Crex status = live for this match, AND
+//   (b) latest scraped snapshot ageSec <= 10.
+//   (a) holds but (b) does not  -> "Updating…" (amber, no fill).
+//   (a) does not hold           -> no badge at all.
+// The WebSocket connection state alone never earns the badge.
 import type { LiveSyncStatus } from '../hooks/useLiveRates'
 
-export function LiveSyncBadge({ status }: { status: LiveSyncStatus }) {
-  if (status === 'live') {
+interface LiveSyncBadgeProps {
+  status: LiveSyncStatus
+  /** Crex status = live for this match. */
+  isLive: boolean
+  /** Seconds since the latest scraped snapshot arrived; null when none. */
+  ageSec: number | null
+}
+
+export function LiveSyncBadge({ status, isLive, ageSec }: LiveSyncBadgeProps) {
+  if (!isLive) return null
+  if (ageSec !== null && ageSec <= 10) {
     return (
       <span className="live-sync-badge live">
         <span className="dot live" />
@@ -13,10 +24,8 @@ export function LiveSyncBadge({ status }: { status: LiveSyncStatus }) {
       </span>
     )
   }
-  return (
-    <span className="live-sync-badge connecting">
-      <span className="dot" />
-      Connecting…
-    </span>
-  )
+  if (ageSec === null && status !== 'live') {
+    return <span className="live-sync-badge connecting">Connecting…</span>
+  }
+  return <span className="live-sync-badge updating">Updating…</span>
 }

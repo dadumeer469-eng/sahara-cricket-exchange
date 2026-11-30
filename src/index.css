@@ -723,3 +723,355 @@ input, select { font: inherit; }
   border-radius: 6px;
   padding: 8px;
 }
+
+/* ==========================================================================
+   REBUILD (1 Dec 2026) — design-spec §2 tokens, §3 grid, §5 states, §6
+   score card, §7 P/L. Exact hex from the spec — do not approximate.
+   The market canvas (score card down) follows the reference's white /
+   orange / teal surfaces; app chrome (header, nav, lists) stays navy.
+   ========================================================================== */
+:root {
+  --pill-orange: #f5a623;
+  --back: #5f8fb4;
+  --lay: #b0788a;
+  --back-text: #10243a;
+  --lay-text: #2b1218;
+  --amount-text: #1d3a4d;
+  --bookmaker-bar: #3b4a5c;
+  --bookmaker-sub: #e8f0f8;
+  --bookmaker-team: #fdf6d8;
+  --fancy-teal: #12a19b;
+  --fancy-tab-bg: #e9eef3;
+  --fancy-team: #e6eef5;
+  --premium-navy: #1e2c3d;
+  --teal-score: #35d0c5;
+  --gold-ball: #f7c948;
+  --meta-grey: #8fa0b3;
+  --needs-strip: #fffdf4;
+  --needs-text: #9a7414;
+  --live-green: #1e9e5a;
+  --profit-green: #148040;
+  --loss-red: #d93025;
+  --suspend-overlay: rgba(16, 36, 58, 0.45);
+  --amber-warn: #b7791f;
+  --disabled-text: #9aa7b4;
+  --surface: #ffffff;
+  --surface-alt: #f2f5f8;
+  --ink: #10243a;
+  --muted-ink: #5b6b7c;
+  --line-light: #d7dee6;
+  --navy-800-spec: #0d1b2e;
+}
+
+/* Full-bleed market canvas at 390px: escapes the .page 10px padding. */
+.market-canvas { margin: 0 -10px; }
+
+/* ---------- Score card (§6) ---------- */
+.score-card { background: var(--navy-800-spec); color: #fff; margin: 8px -10px 0; }
+.score-card .sc-row1 { padding: 12px 12px 10px; min-height: 76px; }
+.score-card .sc-teamline { font-size: 18px; font-weight: 800; line-height: 1.2; }
+.score-card .sc-code { font-variant-numeric: tabular-nums; }
+.score-card .sc-innings { font-size: 13px; font-weight: 400; color: var(--meta-grey); margin-left: 6px; }
+.score-card .sc-scoreline { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; }
+.score-card .sc-score { font-size: 30px; font-weight: 800; line-height: 1; color: var(--teal-score); font-variant-numeric: tabular-nums; }
+.score-card .sc-allout { font-size: 13px; color: var(--meta-grey); }
+.score-card .sc-overs { font-size: 16px; font-weight: 400; color: var(--meta-grey); font-variant-numeric: tabular-nums; }
+.score-card .sc-subline { font-size: 13px; color: var(--meta-grey); margin-top: 4px; }
+.score-card .sc-meta {
+  display: flex; justify-content: space-between; align-items: center;
+  height: 36px; padding: 0 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--meta-grey); font-size: 14px;
+}
+.score-card .sc-needs {
+  background: var(--needs-strip); color: var(--needs-text);
+  min-height: 40px; display: flex; align-items: center; justify-content: center;
+  font-size: 16px; font-weight: 700; padding: 6px 12px; text-align: center;
+}
+.score-card .sc-over {
+  background: var(--surface); color: var(--ink);
+  height: 48px; display: flex; align-items: center; padding: 0 12px;
+  border-top: 1px solid var(--line-light);
+}
+.score-card .sc-overlabel { font-size: 16px; font-weight: 700; }
+.score-card .sc-detail {
+  background: var(--surface); color: var(--ink);
+  padding: 12px; border-top: 1px solid var(--line-light);
+}
+.score-card .sc-detail-row { font-size: 14px; color: var(--muted-ink); min-height: 24px; }
+.score-card .sc-detail-row.sc-result { font-weight: 600; color: var(--ink); }
+
+/* ---------- Stale banner (§5.4) ---------- */
+.stale-banner {
+  background: #fff3d6; color: #7a5a00;
+  min-height: 36px; display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; text-align: center;
+  margin: 8px -10px 0; padding: 6px 12px;
+}
+
+/* ---------- Live badge (§5.1) ---------- */
+.live-sync-badge.live { background: var(--live-green); color: #fff; border-color: var(--live-green); }
+.live-sync-badge.updating { color: var(--amber-warn); background: transparent; border-color: transparent; }
+.live-sync-row { margin: 8px 0 0; }
+
+/* ---------- Match Odds grid: 222 / 84 / 84 at 390px (§3.5) ---------- */
+.market-canvas .odds-table {
+  width: 100%; table-layout: fixed;
+  background: var(--surface); border-radius: 0; margin: 0;
+}
+.market-canvas .odds-table th,
+.market-canvas .odds-table td { padding: 0; border: 0; }
+.market-canvas .odds-table col.col-team { width: 56.92%; }
+.market-canvas .odds-table col.col-price { width: 21.54%; }
+.market-canvas .odds-table thead th {
+  background: var(--surface); color: var(--ink);
+  font-size: 15px; font-weight: 700; text-transform: none; letter-spacing: 0;
+  height: 28px;
+}
+.market-canvas .odds-table thead th.team-h { text-align: left; padding-left: 12px; }
+.market-canvas .odds-table tbody tr + tr td { border-top: 1px solid var(--line-light); }
+.market-canvas .odds-table tbody td.team-cell {
+  background: var(--surface); color: var(--ink);
+  font-size: 17px; font-weight: 700; line-height: 1.25;
+  padding-left: 12px; height: 56px; vertical-align: middle;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.market-canvas .odds-pill {
+  background: var(--pill-orange); color: #1a1a1a;
+  height: 36px; display: inline-flex; align-items: center;
+  padding: 0 16px; font-size: 16px; font-weight: 700; border-radius: 18px;
+}
+.market-canvas .odds-pill-row { margin: 12px 0 0 12px; }
+.market-canvas .matched { color: var(--muted-ink); }
+.market-canvas .odds-cell {
+  background: var(--back); color: var(--back-text);
+  border-radius: 0; min-height: 56px; width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.market-canvas .odds-cell.lay { background: var(--lay); color: var(--lay-text); }
+.market-canvas .odds-cell .price { font-size: 17px; font-weight: 800; line-height: 1.2; }
+.market-canvas .odds-cell .amount { font-size: 13px; font-weight: 400; line-height: 1.2; color: var(--amount-text); }
+.market-canvas .odds-cell:disabled { opacity: 1; }
+.market-canvas .odds-cell.static:disabled { cursor: default; }
+
+/* Suspend / Ball Running overlay cell spanning both price cells (§5.2). */
+.suspend-cell {
+  position: relative; text-align: center; vertical-align: middle;
+  height: 56px;
+  background: linear-gradient(90deg, var(--back) 0 50%, var(--lay) 50% 100%);
+}
+.suspend-cell::after {
+  content: ''; position: absolute; inset: 0;
+  background: var(--suspend-overlay);
+}
+.suspend-label {
+  position: relative; z-index: 1;
+  color: #fff; font-size: 15px; font-weight: 800; letter-spacing: 0.2px;
+}
+
+/* ---------- P/L sub-rows (§7.1) ---------- */
+.pl-row td {
+  height: 22px; background: var(--surface);
+  text-align: right; padding: 0 12px 0 0 !important;
+  font-size: 12px; vertical-align: middle;
+}
+.pl-row.cream td { background: var(--bookmaker-team); }
+.pl-row .pl-label { color: var(--muted-ink); font-weight: 400; }
+.pl-row .pl-value { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pl-profit { color: var(--profit-green); }
+.pl-loss { color: var(--loss-red); }
+.pl-zero { color: var(--muted-ink); }
+/* Dark-surface tables (My Bets) need brighter P/L figures to stay legible. */
+.data-table .pl-profit { color: #4ade80; }
+.data-table .pl-loss { color: #ff7a72; }
+
+/* ---------- Bookmaker (§3.6) ---------- */
+.market-canvas .market-section { margin: 16px 0 0; }
+.market-canvas .market-section .odds-table { border-radius: 0; }
+.market-canvas .section-header { border-radius: 0; }
+.market-canvas .section-header.bookmaker-bar {
+  background: var(--bookmaker-bar); height: 44px;
+  font-size: 16px; font-weight: 700; color: #fff;
+}
+.market-canvas .section-header.bookmaker-bar .sub {
+  font-size: 15px; font-weight: 400; color: #c7d2de;
+}
+.market-canvas .bookmaker-sub {
+  background: var(--bookmaker-sub); height: 36px;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 12px; font-size: 15px; font-weight: 700; color: var(--ink);
+}
+.market-canvas .bookmaker-table thead th { background: #fff8dc; }
+.market-canvas .bookmaker-table tbody td.team-cell { background: var(--bookmaker-team); font-size: 16px; }
+.market-canvas .bookmaker-table .odds-cell { min-height: 52px; }
+.market-canvas .bookmaker-table .odds-cell .price { font-size: 16px; }
+.info-btn {
+  background: transparent; border: 0; color: var(--muted-ink);
+  font-size: 18px; min-width: 44px; min-height: 44px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+
+/* ---------- Fancy Bet / Premium Cricket (§3.7) ---------- */
+.market-canvas .fancy-tabs-head {
+  display: flex; align-items: flex-end; background: var(--surface);
+  height: 44px; padding: 0 12px; gap: 8px;
+}
+.fancy-main-tab {
+  height: 36px; padding: 0 14px; border: 0;
+  font-size: 16px; font-weight: 700; color: #fff;
+  border-radius: 8px 8px 0 0; min-width: 44px;
+}
+.fancy-main-tab.fancy-tab { background: var(--fancy-teal); }
+.fancy-main-tab.premium-tab { background: var(--premium-navy); }
+.fancy-main-tab.active { box-shadow: inset 0 -2px 0 var(--yellow); }
+.fancy-info { color: var(--muted-ink); font-size: 18px; margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; }
+.fancy-filter-strip {
+  background: var(--fancy-tab-bg); height: 40px;
+  display: flex; align-items: center; overflow-x: auto;
+  scrollbar-width: none;
+}
+.fancy-filter-strip::-webkit-scrollbar { display: none; }
+.fancy-filter-tab {
+  flex: none; height: 28px; padding: 0 14px; border: 0;
+  background: transparent; color: var(--ink);
+  font-size: 14px; font-weight: 600; white-space: nowrap; min-width: 44px;
+}
+.fancy-filter-tab.active { background: var(--surface); border-radius: 14px; font-weight: 700; }
+.fancy-colheads {
+  display: flex; align-items: center; background: var(--surface-alt);
+  height: 28px;
+}
+.fancy-colhead-name { width: 56.92%; }
+.fancy-colhead {
+  width: 21.54%; text-align: center;
+  font-size: 15px; font-weight: 700; color: var(--ink);
+}
+.market-canvas .fancy-row {
+  display: flex; align-items: stretch; gap: 0;
+  background: var(--surface); border: 0; border-radius: 0;
+  border-bottom: 1px solid var(--line-light);
+  padding: 0; margin: 0; min-height: 48px;
+}
+.market-canvas .fancy-name {
+  width: 56.92%; flex: none; background: var(--fancy-team);
+  font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--ink);
+  padding: 8px 12px; overflow: hidden;
+}
+.market-canvas .fancy-name .line { display: block; color: var(--muted-ink); font-size: 12px; font-weight: 400; }
+.market-canvas .fancy-name .line.result { color: var(--profit-green); font-weight: 600; }
+.market-canvas .fancy-btn {
+  width: 21.54%; flex: none; min-width: 0; border-radius: 0;
+  min-height: 48px; font-variant-numeric: tabular-nums;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-size: 15px; font-weight: 700;
+}
+.market-canvas .fancy-btn.no { background: var(--lay); color: var(--lay-text); }
+.market-canvas .fancy-btn.yes { background: var(--back); color: var(--back-text); }
+.market-canvas .fancy-btn .side-label { font-size: 10px; font-weight: 700; opacity: 0.9; }
+.market-canvas .fancy-btn .amount { font-size: 12px; font-weight: 400; color: var(--amount-text); }
+.market-canvas .fancy-btn:disabled { opacity: 0.45; }
+.fancy-suspend {
+  width: 43.08%; flex: none; min-height: 48px; position: relative;
+  background: linear-gradient(90deg, var(--lay) 0 50%, var(--back) 50% 100%);
+  display: flex; align-items: center; justify-content: center;
+}
+.fancy-suspend::after {
+  content: ''; position: absolute; inset: 0;
+  background: var(--suspend-overlay);
+}
+
+/* ---------- Win-% bar + ball chips [SCRAPER] (§3.3/§3.4) ---------- */
+.market-canvas .winprob { background: var(--surface); margin: 0; padding: 8px 12px 4px; }
+.market-canvas .winprob-labels { color: var(--ink); font-size: 13px; font-weight: 700; }
+.market-canvas .winprob-bar { background: var(--line-light); }
+.market-canvas .winprob-seg.first { background: var(--fancy-teal); }
+.market-canvas .winprob-seg.second { background: var(--line-light); }
+.market-canvas .bbb { background: var(--surface); margin: 0; padding: 4px 12px 8px; }
+.market-canvas .bbb-label { color: var(--ink); font-size: 13px; font-weight: 700; width: 64px; flex: none; }
+.market-canvas .bbb-ball {
+  width: 28px; height: 28px; min-width: 28px; padding: 0;
+  border-radius: 50%; border: 1px solid var(--line-light);
+  background: var(--surface); color: var(--ink);
+  font-size: 13px; font-weight: 700;
+}
+.market-canvas .bbb-ball.four,
+.market-canvas .bbb-ball.six { background: #fff3d6; color: #7a5a00; border-color: #fff3d6; }
+.market-canvas .bbb-ball.wicket { border-color: var(--loss-red); color: var(--loss-red); }
+.market-canvas .bbb-ball.extra { background: var(--bookmaker-sub); color: var(--muted-ink); }
+.bbb-more {
+  background: none; border: 0; color: var(--muted-ink);
+  font-size: 13px; font-weight: 700; min-height: 44px; padding: 0;
+}
+
+/* ---------- Bet slip sheet (§3.8 — white sheet, yellow Place) ---------- */
+.sheet { background: var(--surface); color: var(--ink); border-color: var(--line-light); }
+.sheet h2 { color: var(--ink); }
+.slip-sub { font-size: 13px; color: var(--muted-ink); }
+.sheet .field label { color: var(--ink); }
+.sheet .field input {
+  background: var(--surface); border: 1px solid var(--line-light); color: var(--ink);
+}
+.sheet .muted { color: var(--muted-ink); }
+.sheet .card { background: var(--surface-alt); color: var(--ink); border-color: var(--line-light); }
+.slip-side.back { background: var(--back); color: var(--back-text); }
+.slip-side.lay { background: var(--lay); color: var(--lay-text); }
+.slip-side.no { background: var(--lay); color: var(--lay-text); }
+.slip-side.yes { background: var(--back); color: var(--back-text); }
+/* The sheet is a flex column: keep the side badge a compact pill, not stretched. */
+.slip-side { align-self: flex-start; }
+/* Secondary/outline buttons use the dark theme tokens — unreadable on the
+   white sheet, so the Cancel / Done buttons get explicit light styling. */
+.sheet-btn-light {
+  background: #fff !important; color: var(--ink) !important;
+  border: 1px solid var(--line-light) !important;
+}
+.slip-available { font-size: 13px; color: var(--muted-ink); margin-top: 6px; }
+.quick-stakes { display: flex; gap: 8px; margin-top: 8px; }
+.quick-stake {
+  height: 36px; min-width: 64px; border-radius: 18px;
+  border: 1px solid var(--line-light); background: var(--surface);
+  font-size: 14px; font-weight: 700; color: var(--ink);
+}
+.slip-preview {
+  background: var(--surface-alt); border-radius: 8px;
+  padding: 12px; margin: 12px 0;
+}
+.slip-preview-line {
+  display: flex; justify-content: space-between; gap: 8px;
+  min-height: 24px; font-size: 14px; align-items: center;
+}
+.slip-preview-line .k { color: var(--muted-ink); font-weight: 400; }
+.slip-preview-line .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+.slip-preview-line .v.profit { color: var(--profit-green); }
+.slip-preview-line .v.loss { color: var(--loss-red); }
+.slip-liability { font-size: 14px; font-weight: 700; color: var(--loss-red); margin: 8px 0 0; }
+.price-changed {
+  background: #fff3d6; color: #7a5a00;
+  font-size: 13px; font-weight: 700; border-radius: 8px;
+  padding: 8px 10px; margin-bottom: 12px;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.place-btn {
+  background: var(--yellow) !important; color: #1a1a1a !important;
+  font-weight: 800 !important; font-size: 16px !important;
+  height: 52px !important; border-radius: 8px !important; border: 0 !important;
+}
+.place-btn:disabled {
+  background: #e3e8ee !important; color: #9aa7b4 !important;
+}
+
+/* ---------- Positions cards (§7.3) ---------- */
+.position-card { background: var(--surface); color: var(--ink); border-color: var(--line-light); }
+.position-head { margin-bottom: 8px; }
+.position-title { font-size: 15px; font-weight: 700; color: var(--ink); }
+.position-row {
+  display: flex; justify-content: space-between; gap: 8px;
+  min-height: 28px; align-items: center; font-size: 14px; font-weight: 600;
+}
+.position-row .pl-profit, .position-row .pl-loss { font-weight: 700; font-variant-numeric: tabular-nums; }
+.position-foot { margin-top: 8px; color: var(--muted-ink); }
+
+/* ---------- List odds chips use the spec fills ---------- */
+.odds-mini-cell.back { background: var(--back); color: var(--back-text); }
+.odds-mini-cell.lay { background: var(--lay); color: var(--lay-text); }
+.odds-mini-cell.suspended { background: #334155; color: #cbd5e1; }

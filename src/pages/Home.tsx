@@ -1,8 +1,17 @@
+// Home — cricket ONLY, today ONLY (design-spec §4, F-1/F-3/F-4/F-7).
+//
+// Listing gate: live rows must pass passesLiveGate (Crex-live AND a fresh
+// scraped snapshot with fancy rows); upcoming/finished rows must start on
+// today's PKT date. Live matches always count as "today" (they are playing
+// today even when a multi-day Test started on an earlier date). No other
+// sport is ever listed, and no row gets a LIVE dot except from Crex.
 import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'
 import type { LiveAllItem } from '../multisport'
-import { groupMergedRows, mergeLiveRows, sportLabel } from '../multisport'
+import { groupMergedRows, mergeLiveRows, passesLiveGate } from '../multisport'
+import { isTodayPkt } from '../pktDate'
+import { useLiveList } from '../hooks/useLiveList'
 import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
 import { LiveMatchRow } from '../components/LiveMatchRow'
@@ -31,20 +40,23 @@ export function Home() {
   }, [])
 
   useAutoRefresh(load)
+  useLiveList(liveAll, setLiveAll)
 
   const merged = mergeLiveRows(events, liveAll)
-  const sections = groupMergedRows(merged)
+  const liveRows = merged.filter(passesLiveGate)
+  const sections = groupMergedRows(liveRows)
   const upcoming = events
-    .filter((e) => e.status === 'upcoming')
+    .filter((e) => e.status === 'upcoming' && isTodayPkt(e.startTime))
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
-  const finished = events.filter((e) => e.status === 'finished')
+  const finished = events.filter((e) => e.status === 'finished' && isTodayPkt(e.startTime))
+  const nothingToday = liveRows.length === 0 && upcoming.length === 0 && finished.length === 0
 
   return (
     <div>
       <NoticeBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Sahara Cricket Exchange</h1>
       <p className="muted" style={{ margin: '0 2px 12px' }}>
-        Live cricket, football and tennis — scores, match odds and fancy markets, all with virtual credits.
+        Live cricket — scores, match odds and fancy markets, all with virtual credits.
       </p>
 
       {error && <ErrorBox message={error} />}
@@ -55,15 +67,20 @@ export function Home() {
         </>
       )}
 
+      {loaded && liveRows.length === 0 && !error && (
+        <div className="card muted">
+          {nothingToday ? 'No matches today.' : 'No live matches right now.'}
+        </div>
+      )}
+
       {loaded && sections.length > 0 && (
         <>
           <h2 className="section-title">Live now</h2>
           {sections.map((section) => (
             <div key={section.sport}>
               <div className="sport-section-head">
-                {sportLabel(section.sport)}
+                Cricket
                 <span className="count">{section.rows.length}</span>
-                <span className="live-count">● LIVE</span>
               </div>
               <div className="match-list">
                 {section.rows.map((row) => (
@@ -77,7 +94,7 @@ export function Home() {
 
       <h2 className="section-title">Upcoming matches</h2>
       {loaded && upcoming.length === 0 && !error && (
-        <div className="card muted">No upcoming matches right now. Check back soon.</div>
+        <div className="card muted">No matches today.</div>
       )}
       {!loaded && !error ? (
         <MatchListSkeleton rows={3} />

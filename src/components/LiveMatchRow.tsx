@@ -1,3 +1,9 @@
+// One live match row, cricket only (design-spec §4, F-4).
+//
+// LIVE honesty: the green dot / "● LIVE" badge render ONLY when the row's
+// Crex event is live. A fresh scraped snapshot alone never earns a dot.
+// Score is Crex-only (scoreForRow); the Back/Lay strip is fresh scraped
+// prices only — otherwise "Live rates not available right now."
 import { Link } from 'react-router-dom'
 import { formatLeagueName, formatStartTime } from '../api'
 import type { MergedRow } from '../multisport'
@@ -9,25 +15,21 @@ interface LiveMatchRowProps {
   onTogglePin?: (key: string) => void
 }
 
-/**
- * One live match row, any sport: teams, green live dot, LIVE SCORE line
- * (runs, wickets fallen AND remaining, overs, status — never invented),
- * and a Back/Lay price strip from the fresh scraped feed. The whole row
- * links to the match's market page; odds are display-only here.
- */
 export function LiveMatchRow({ row, pinned, onTogglePin }: LiveMatchRowProps) {
   const score = scoreForRow(row)
   const odds = oddsForRow(row)
+  // Crex is the ONLY source of "live" — scraped-only/stale rows get no dot.
+  const isLive = row.crexLive === true
   const stale = row.liveItem !== null && odds === null
   const to = marketLinkForRow(row)
 
   return (
     <div className="match-row live-row">
-      <span className="dot live" aria-label="Live" />
-      <Link to={to} className="match-main live-row-link" aria-label={`${row.home} vs ${row.away}, live — open market`}>
+      {isLive && <span className="dot live" aria-label="Live" />}
+      <Link to={to} className="match-main live-row-link" aria-label={`${row.home} vs ${row.away}${isLive ? ', live' : ''} — open market`}>
         <div className="match-teams">
           {row.home} vs {row.away}
-          <span className="live-badge">● LIVE</span>
+          {isLive && <span className="live-badge">● LIVE</span>}
         </div>
         {score ? (
           <div className="match-score-line">

@@ -5,8 +5,9 @@
 // Matching: the reference has no cbz-* ids, so a snapshot is matched to one
 // of our events by team names (normalised). Freshness: the scraper pushes on
 // change (<= every 2s), so a healthy snapshot is only seconds old. Older
-// than SCRAPED_FRESH_MAX_AGE_SEC means the scraper is off — fall back to
-// our own model odds and never show a stale scraped price as live.
+// than SCRAPED_FRESH_MAX_AGE_SEC means the scraper is off — NO rates are
+// shown at all (no-rate = no-show): empty cells + betting paused, never a
+// model/fallback price (policy change, rebuild F-2).
 
 export interface ScrapedOddsSide {
   price: number | null
@@ -18,6 +19,14 @@ export interface ScrapedSelection {
   back: ScrapedOddsSide | null
   lay: ScrapedOddsSide | null
   suspended: boolean
+  /**
+   * True when the reference shows "Ball Running" for this selection (a ball
+   * is in play — no bet while it runs). Backend B-4 / scraper emit this;
+   * until they do, the field is absent and the UI treats a live selection
+   * with both prices null (and not suspended) as non-tappable "—" — never
+   * as "Ball Running".
+   */
+  ballRunning?: boolean
 }
 
 export interface ScrapedFancyRow {
@@ -25,6 +34,8 @@ export interface ScrapedFancyRow {
   no: ScrapedOddsSide | null
   yes: ScrapedOddsSide | null
   result: string | null
+  suspended?: boolean
+  ballRunning?: boolean
 }
 
 export interface ScrapedScoreSide {
@@ -51,6 +62,8 @@ export interface ScrapedData {
   matchKey?: string
   home?: string
   away?: string
+  /** Sport tag from the scraper (e.g. "cricket") — may be absent. */
+  sport?: string
   title?: string | null
   league?: string | null
   venue?: string | null
@@ -84,7 +97,7 @@ export interface ScrapedSnapshot {
   data: ScrapedData
 }
 
-/** A snapshot older than this is stale — the scraper is off, fall back to the model. */
+/** A snapshot older than this is stale — the scraper is off, show no rates. */
 export const SCRAPED_FRESH_MAX_AGE_SEC = 60
 
 /** Lowercase, strip punctuation, collapse spaces: "MI Emirates" -> "mi emirates". */
@@ -210,6 +223,8 @@ export interface FancyDisplayRow {
   result: string | null
   settled: boolean
   category: FancyCat
+  suspended: boolean
+  ballRunning: boolean
 }
 
 /** Same categories the model markets use, by name — "20 Over ADKR" -> Over. */
@@ -248,40 +263,46 @@ export function scrapedFancyRows(data: ScrapedData | null | undefined): FancyDis
       result: typeof row.result === 'string' ? row.result : null,
       settled: typeof row.result === 'string' && row.result.length > 0,
       category: fancyCategoryForName(row.name),
+      suspended: row.suspended === true,
+      ballRunning: row.ballRunning === true,
     })
   }
   return out
 }
 
-/** Structural shape of a model fancy market (from api.ts) — no import needed. */
-export interface ModelFancyMarketLike {
-  name: string
-  status: string
-  line?: number
-  selections?: Array<{ name: string; odds: number }>
-  result?: { actual?: number; winningSelection?: string }
+export type FancyFilterTab = 'All' | 'Fancy' | 'Ball by Ball' | 'Khadda' | 'Lottery' | 'Odd-Even'
+
+/**
+ * Which fancy filter tab(s) a scraped row belongs to, matched on the row
+ * name, case-insensitive (design-spec §3.7). A row matches at most one
+ * named tab; rows matching none appear under `All` only.
+ *   Ball by Ball — name contains "ball by ball"
+ *   Khadda       — name contains "khadda"
+ *   Lottery      — name contains "lottery"
+ *   Odd-Even     — name contains "odd even" / "odd-even"
+ *   Fancy        — session / over-run rows (over-run, innings-total, session)
+ */
+export function fancyFilterForName(name: string): FancyFilterTab | null {
+  const n = (name || '').toLowerCase()
+  if (n.includes('ball by ball') || n.includes('ball-by-ball')) return 'Ball by Ball'
+  if (n.includes('khadda')) return 'Khadda'
+  if (n.includes('lottery')) return 'Lottery'
+  if (/odd[\s-]*even/.test(n)) return 'Odd-Even'
+  if (
+    n.includes('session') ||
+    n.includes('over runs') ||
+    /^\d+(\.\d+)?\s+over\b/.test(n) ||
+    /\b\d+(st|nd|rd|th)\s+over\b/.test(n) ||
+    n.includes('innings total')
+  )
+    return 'Fancy'
+  return null
 }
 
-/** A model fancy market in the same display shape as a scraped row. */
-export function modelFancyToDisplay(m: ModelFancyMarketLike): FancyDisplayRow {
-  const sels = Array.isArray(m.selections) ? m.selections : []
-  const overSel = sels.find((s) => /^over/i.test(s.name))
-  const underSel = sels.find((s) => /^under/i.test(s.name))
-  const settled = m.status === 'settled'
-  let result: string | null = null
-  if (settled && m.result?.winningSelection) {
-    result = m.result.winningSelection
-    if (m.result.actual !== undefined) result += ` (actual ${m.result.actual})`
-  }
-  return {
-    name: m.name,
-    line: m.line,
-    no: underSel ? { price: underSel.odds, amount: null } : null,
-    yes: overSel ? { price: overSel.odds, amount: null } : null,
-    result,
-    settled,
-    category: fancyCategoryForName(m.name),
-  }
+/** Rows visible under a filter tab (design-spec §3.7). */
+export function fancyRowsForTab(rows: FancyDisplayRow[], tab: FancyFilterTab): FancyDisplayRow[] {
+  if (tab === 'All') return rows
+  return rows.filter((r) => fancyFilterForName(r.name) === tab)
 }
 
 // ---------- Small display helpers ----------

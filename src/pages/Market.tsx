@@ -1,68 +1,118 @@
+// Market page (design-spec §3, §5, §6, §7).
+//
+// Data split (§0.1), enforced here:
+//   - Score / status / fixtures: CREX ONLY, via <ScoreCard/> above.
+//   - ALL rates: SCRAPER ONLY, via <ScrapedMarketView/>. No-rate = no-show:
+//     when no fresh snapshot exists the price cells render "—" with a
+//     "Live rates unavailable — betting paused" banner. No model price is
+//     ever rendered or bet upon (the old model fallback is deleted).
+//   - P/L: the user's OWN backend positions (GET /exchange/positions,
+//     stopgap aggregation while the endpoint is undeployed).
+// Live push (WebSocket) still applies snapshots in ~1s; a 1s staleness
+// timer drops a snapshot once its effective age passes 60s (mirror rule).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ApiError, fetchBook, fetchEvent, fetchScrapedRates, formatLeagueName, formatScore, placeOffer } from '../api'
-import type { CricketEvent, ExchangeBook } from '../api'
+import {
+  ApiError,
+  fetchEvent,
+  fetchMyBets,
+  fetchMyOffers,
+  fetchPositions,
+  fetchScrapedRates,
+  placeFancyOffer,
+  placeOffer,
+} from '../api'
+import type { CricketEvent } from '../api'
 import { useAuth } from '../auth'
 import { useLiveRates } from '../hooks/useLiveRates'
 import { LiveSyncBadge } from '../components/LiveSyncBadge'
 import { NoticeBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings } from '../components/Layout'
 import { MarketSkeleton } from '../components/loading-skeletons'
-import { isFreshSnapshot, modelFancyToDisplay, pickScrapedSnapshot } from '../scraped'
-import type { FancyCat, FancyDisplayRow, ScrapedSnapshot } from '../scraped'
-import { Badge } from '../components/ui/badge'
-import { Button } from '../components/ui/button'
-import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs'
+import { isFreshSnapshot, pickScrapedSnapshot, scrapedFancyRows, scrapedMatchOdds } from '../scraped'
+import type { ScrapedSnapshot } from '../scraped'
+import { computeStopgapPositions, findIfWins, parsePositionsResponse } from '../positions'
+import type { PositionGroup } from '../positions'
 import { BetSlipSheet } from '../components/BetSlipSheet'
 import type { SlipState } from '../components/BetSlipSheet'
 import { ScrapedMarketView } from '../components/ScrapedMarketView'
 import type { SlipRequest } from '../components/ScrapedMarketView'
-
-const PREMIUM_TABS: FancyCat[] = ['Popular', 'Match', 'Innings', 'Over', 'Batsman']
-const FANCY_TABS = ['All', 'Fancy', 'Ball by Ball', 'Khadda', 'Lottery', 'Odd-Even']
+import { ScoreCard } from '../components/ScoreCard'
 
 export function Market() {
   const { eventId } = useParams<{ eventId: string }>()
   const { user, refreshUser } = useAuth()
   const navigate = useNavigate()
   const [event, setEvent] = useState<CricketEvent | null>(null)
-  const [book, setBook] = useState<ExchangeBook | null>(null)
   const [scraped, setScraped] = useState<ScrapedSnapshot | null>(null)
+  const [lastSnap, setLastSnap] = useState<ScrapedSnapshot | null>(null)
+  const [positions, setPositions] = useState<PositionGroup[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
-  const [premiumTab, setPremiumTab] = useState<'All' | FancyCat>('All')
-  const [fancyTab, setFancyTab] = useState<string>('All')
   const [slip, setSlip] = useState<SlipState | null>(null)
   const [stake, setStake] = useState<string>('100')
   const [placing, setPlacing] = useState(false)
   const [slipError, setSlipError] = useState<string | null>(null)
   const [slipDone, setSlipDone] = useState<string | null>(null)
+  const [now, setNow] = useState<number>(() => Date.now())
   const siteSettings = useSiteSettings()
   const maintenanceMode = siteSettings?.maintenanceMode === true
 
   // Live push (WebSocket): snapshots arrive in ~1s instead of waiting
-  // for the 30s poll. The poll below stays as the fallback — if the
-  // socket never connects, this page keeps working exactly as before.
+  // for the 30s poll. The poll below stays as the fallback.
   const { status: liveStatus, snapshots: liveSnapshots } = useLiveRates()
   // Newest receivedAt applied from either source, so a re-delivered
   // snapshot never overwrites a newer one.
   const lastWsReceivedAt = useRef<string>('')
+  // Staleness clock: server ageSec at apply time + client elapsed time.
+  // (The server clock runs behind the client clock, so ageSec must NOT be
+  // recomputed from receivedAt — the server-stamped ageSec is the truth.)
+  const appliedAtRef = useRef<number>(0)
+  const appliedAgeRef = useRef<number>(0)
+
+  const applySnapshot = useCallback((snap: ScrapedSnapshot | null) => {
+    if (snap) {
+      appliedAtRef.current = Date.now()
+      appliedAgeRef.current = snap.ageSec
+      setLastSnap(snap)
+    }
+    setScraped(snap)
+  }, [])
+
+  const loadPositions = useCallback(async () => {
+    if (!user || !eventId || !event) {
+      setPositions(null)
+      return
+    }
+    const raw = await fetchPositions(eventId)
+    if (raw !== null) {
+      // Endpoint is live: server figures are the source of truth.
+      setPositions(parsePositionsResponse(raw, [event]) ?? [])
+      return
+    }
+    // Endpoint not deployed yet (404): client stopgap (approximate — the
+    // matched-pair odds are server-only). Replaced the moment B-8 lands.
+    try {
+      const [bets, offers] = await Promise.all([fetchMyBets(), fetchMyOffers()])
+      setPositions(computeStopgapPositions(bets, offers, [event]))
+    } catch {
+      setPositions([])
+    }
+  }, [user, eventId, event])
 
   const load = useCallback(async () => {
     if (!eventId) return
     try {
-      const [ev, bk, snaps] = await Promise.all([
+      const [ev, snaps] = await Promise.all([
         fetchEvent(eventId),
-        fetchBook(eventId).catch(() => null),
         // A scraped-endpoint failure must never break the market page.
         fetchScrapedRates().catch(() => []),
       ])
       setEvent(ev)
-      setBook(bk)
       // Scraped data only ever describes a live match — never apply it to an
       // upcoming/finished event that happens to share the same team names.
       const live = ev.live || ev.status === 'live'
       const picked = live ? pickScrapedSnapshot(snaps, ev.home, ev.away) : null
-      setScraped(picked)
+      applySnapshot(picked)
       if (picked) lastWsReceivedAt.current = picked.receivedAt
       setError(null)
     } catch (e) {
@@ -70,27 +120,40 @@ export function Market() {
     } finally {
       setLoaded(true)
     }
-  }, [eventId])
+  }, [eventId, applySnapshot])
 
   useAutoRefresh(load)
 
+  // Positions refresh when the user/event becomes known and after placing.
+  useEffect(() => {
+    loadPositions()
+  }, [loadPositions])
+
   // Apply pushed snapshots for this event as soon as they arrive. Only
   // newer ones are applied, and only while the event is live (same rule
-  // as the poll path). ageSec is recomputed from receivedAt because the
-  // server stamps it at broadcast time — a snapshot that arrived a while
-  // ago must be judged by its true age, not its frozen broadcast age.
+  // as the poll path). The server-stamped ageSec is used as-is.
   useEffect(() => {
     if (!event || !(event.live || event.status === 'live')) return
-    const freshAged = liveSnapshots.map((s) => ({
-      ...s,
-      ageSec: Math.max(0, Math.floor((Date.now() - new Date(s.receivedAt).getTime()) / 1000)),
-    }))
-    const snap = pickScrapedSnapshot(freshAged, event.home, event.away)
+    const snap = pickScrapedSnapshot(liveSnapshots, event.home, event.away)
     if (snap && snap.receivedAt > lastWsReceivedAt.current) {
       lastWsReceivedAt.current = snap.receivedAt
-      setScraped(snap)
+      applySnapshot(snap)
     }
-  }, [liveSnapshots, event])
+  }, [liveSnapshots, event, applySnapshot])
+
+  // Mirror-rule staleness timer: drop the snapshot once its effective age
+  // passes 60s, so a dead feed hides prices within ~1s of going stale
+  // instead of waiting for the next 30s poll. The last snapshot is kept
+  // for fancy NAMES only (prices stay "—").
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNow(Date.now())
+      if (!scraped) return
+      const effectiveAge = appliedAgeRef.current + (Date.now() - appliedAtRef.current) / 1000
+      if (effectiveAge > 60) setScraped(null)
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [scraped])
 
   const openSlip = (s: SlipRequest) => {
     setSlip(s)
@@ -118,34 +181,77 @@ export function Market() {
       setSlipError('Live rates unavailable — betting paused for this match')
       return
     }
+    // Ball Running / Suspend: the slipped selection must be live right now.
+    if (!scraped) {
+      setSlipError('Live rates unavailable — betting paused for this match')
+      return
+    }
+    const sData = scraped.data
+    if (slip.marketName === 'Fancy') {
+      const row = scrapedFancyRows(sData).find((r) => r.name === slip.selection)
+      if (!row) {
+        setSlipError('This fancy market is no longer live — betting paused')
+        return
+      }
+      if (row.settled) {
+        setSlipError('This fancy market is settled — betting closed')
+        return
+      }
+      if (row.ballRunning) {
+        setSlipError('Ball Running — betting paused for this market')
+        return
+      }
+      if (row.suspended) {
+        setSlipError('Suspended — betting paused for this market')
+        return
+      }
+    } else {
+      const sel = scrapedMatchOdds(sData)?.selections.find((s) => s.team === slip.selection)
+      if (sel) {
+        if (sel.ballRunning) {
+          setSlipError('Ball Running — betting paused for this selection')
+          return
+        }
+        if (sel.suspended) {
+          setSlipError('Suspended — betting paused for this selection')
+          return
+        }
+      }
+    }
     if (!user) {
       navigate('/login')
       return
     }
     const stakeNum = Number(stake)
-    if (!Number.isFinite(stakeNum) || stakeNum < 1) {
-      setSlipError('Enter a stake of at least 1 credit.')
+    if (!Number.isFinite(stakeNum) || stakeNum < 10) {
+      setSlipError('Enter a stake of at least Rs 10.')
       return
     }
     setPlacing(true)
     setSlipError(null)
     try {
-      await placeOffer(eventId, slip.selection, slip.side, slip.odds, stakeNum)
-      setSlipDone(
-        `${slip.side === 'back' ? 'Back' : 'Lay'} offer placed: ${slip.selection} @ ${slip.odds} for ${stakeNum} credits.`,
-      )
+      if (slip.marketName === 'Fancy') {
+        if (slip.side !== 'no' && slip.side !== 'yes') throw new Error('Invalid fancy side.')
+        await placeFancyOffer(eventId, slip.selection, slip.side, slip.odds, stakeNum)
+        setSlipDone(
+          `${slip.side === 'yes' ? 'Yes' : 'No'} offer placed: ${slip.selection} @ ${slip.odds} for ${stakeNum} credits.`,
+        )
+      } else {
+        if (slip.side !== 'back' && slip.side !== 'lay') throw new Error('Invalid side.')
+        await placeOffer(eventId, slip.selection, slip.side, slip.odds, stakeNum)
+        setSlipDone(
+          `${slip.side === 'back' ? 'Back' : 'Lay'} offer placed: ${slip.selection} @ ${slip.odds} for ${stakeNum} credits.`,
+        )
+      }
       await refreshUser()
       triggerRefresh()
       load()
+      loadPositions()
     } catch (e) {
-      // Fail-closed bet validation: the backend rejects with 409 + a code.
-      // Show the SERVER's message verbatim inside the slip (prominent
-      // ErrorBox, slip stays open so the user can retry or close it).
-      if (e instanceof ApiError && (e.code === 'RATE_MISMATCH' || e.code === 'RATE_UNAVAILABLE')) {
-        setSlipError(e.message)
-      } else {
-        setSlipError(e instanceof ApiError ? e.message : 'Could not place the offer. Try again.')
-      }
+      // The backend is the authority: show the SERVER's message verbatim
+      // (409 RATE_MISMATCH / RATE_UNAVAILABLE / fancy rejections), slip
+      // stays open so the user can retry or close it.
+      setSlipError(e instanceof ApiError ? e.message : 'Could not place the offer. Try again.')
     } finally {
       setPlacing(false)
     }
@@ -165,60 +271,40 @@ export function Market() {
       <div>
         <NoticeBanner />
         <ErrorBox message={error || 'Match not found.'} />
-        <Button variant="secondary" type="button" onClick={() => navigate('/in-play')}>
+        <button type="button" className="admin-nav-btn" onClick={() => navigate('/in-play')}>
           Back to In-Play
-        </Button>
+        </button>
       </div>
     )
   }
 
-  const markets = event.markets ?? []
-  const matchWinner =
-    markets.find((m) => m.kind === 'matchWinner' || m.name === 'Match Winner') ?? null
-  const fancyMarkets = markets.filter((m) => m !== matchWinner)
   const isLive = event.live || event.status === 'live'
-
-  // ---- Display data: a FRESH scraped snapshot wins, otherwise the model ----
   const sData = scraped?.data ?? null
-
-  // Fail-closed bet validation: placing is allowed only while a FRESH scraped
-  // snapshot exists for this event (same 60s rule as the display). `scraped`
-  // is already null when stale (pickScrapedSnapshot), isFreshSnapshot makes
-  // the rule explicit here. Display fallback is untouched — model odds still
-  // show when this is false.
   const liveRatesAvailable = isFreshSnapshot(scraped)
+  const effectiveAgeSec = scraped
+    ? Math.floor(appliedAgeRef.current + (now - appliedAtRef.current) / 1000)
+    : null
 
-  // ---- Model fallback (only rendered when no fresh scraped snapshot) ----
-  const modelSelections: string[] = matchWinner?.selections?.map((s) => s.name) ?? [event.home, event.away]
-  const modelOddsFor = (sel: string): number | null => {
-    if (book?.modelOdds && book.modelOdds[sel] !== undefined) return book.modelOdds[sel]
-    return matchWinner?.selections?.find((s) => s.name === sel)?.odds ?? null
-  }
-  const modelOddsSelections = modelSelections.map((sel) => {
-    const entry = book?.book?.[sel]
-    const backLevel = entry?.availableToBack?.[0]
-    const layLevel = entry?.availableToLay?.[0]
-    const model = modelOddsFor(sel)
-    return {
-      team: sel,
-      backPrice: backLevel?.odds ?? model,
-      backAmount: backLevel ? `${backLevel.amount} credits` : null,
-      layPrice: layLevel?.odds ?? model,
-      layAmount: layLevel ? `${layLevel.amount} credits` : null,
-      suspended: false,
+  const matchWinner =
+    event.markets?.find((m) => m.kind === 'matchWinner' || m.name === 'Match Winner') ?? null
+  const selectionNames: string[] =
+    matchWinner?.selections?.map((s) => s.name) ?? [event.home, event.away]
+
+  // Live price for the open slip's selection/side (price-change re-confirm).
+  let currentOdds: number | null = null
+  if (slip && sData) {
+    if (slip.marketName === 'Fancy') {
+      const row = scrapedFancyRows(sData).find((r) => r.name === slip.selection)
+      currentOdds = slip.side === 'yes' ? (row?.yes?.price ?? null) : (row?.no?.price ?? null)
+    } else {
+      const sel = scrapedMatchOdds(sData)?.selections.find((s) => s.team === slip.selection)
+      currentOdds =
+        slip.side === 'back' ? (sel?.back?.price ?? null) : (sel?.lay?.price ?? null)
     }
-  })
-  const modelMatchedText =
-    book && book.totalMatched > 0 ? `${book.totalMatched.toLocaleString('en-US')} credits` : '—'
-  const modelMarketOpen = matchWinner ? matchWinner.status === 'open' : event.status !== 'finished'
-  const modelFancy: FancyDisplayRow[] = fancyMarkets.map(modelFancyToDisplay)
-  const modelPremiumVisible: Array<'All' | FancyCat> = [
-    'All',
-    ...PREMIUM_TABS.filter((t) => modelFancy.some((m) => m.category === t)),
-  ]
-  const modelFancyFiltered =
-    premiumTab === 'All' ? modelFancy : modelFancy.filter((m) => m.category === premiumTab)
-  const modelFancyShown = fancyTab === 'All' || fancyTab === 'Fancy' ? modelFancyFiltered : []
+  }
+  const existingIfWins = slip
+    ? findIfWins(positions, eventId ?? '', slip.marketName, slip.selection)
+    : null
 
   return (
     <div>
@@ -229,232 +315,38 @@ export function Market() {
         </div>
       )}
 
-      {sData ? (
-        <div>
-          {isLive && (
-            <div className="live-sync-row">
-              <LiveSyncBadge status={liveStatus} />
-            </div>
-          )}
-          <ScrapedMarketView
-            data={sData}
-            home={event.home}
-            away={event.away}
-            league={event.league}
-            venue={event.venue}
-            matchFormat={event.matchFormat}
-            statusText={event.statusText}
-            sport="cricket"
-            crexScoreText={formatScore(event.score) || null}
-            marketOpen={event.status !== 'finished'}
-            maintenanceMode={maintenanceMode}
-            onOpenSlip={openSlip}
-          />
-        </div>
-      ) : (
-        <div>
-          <div className="market-head">
-            <h1>
-              {event.home} vs {event.away}
-            </h1>
-            <div className="meta">
-              {event.league ? `${formatLeagueName(event.league)} · ` : ''}
-              {event.matchFormat ? `${event.matchFormat} · ` : ''}
-              {event.statusText || event.status}
-              {event.venue ? ` · ${event.venue}` : ''}
-            </div>
-            {formatScore(event.score) && (
-              <div className="meta" style={{ marginTop: 4, color: 'var(--text)', fontWeight: 700 }}>
-                {formatScore(event.score)}
-              </div>
-            )}
-            {isLive && (
-              <div style={{ marginTop: 8 }}>
-                <LiveSyncBadge status={liveStatus} />
-              </div>
-            )}
-          </div>
+      <ScoreCard event={event} />
 
-          <div className="odds-pill-row">
-            <span className="odds-pill">Match Odds</span>
-            <span className="matched">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-                <rect x="4" y="12" width="4" height="8" rx="1" />
-                <rect x="10" y="7" width="4" height="13" rx="1" />
-                <rect x="16" y="3" width="4" height="17" rx="1" />
-              </svg>
-              Matched {modelMatchedText}
-            </span>
-          </div>
-
-          {matchWinner !== null ? (
-            <table className="odds-table" aria-label="Match Odds">
-              <thead>
-                <tr>
-                  <th className="team-h">Selection</th>
-                  <th className="back-h">Back</th>
-                  <th className="lay-h">Lay</th>
-                </tr>
-              </thead>
-              <tbody>
-                {modelOddsSelections.map((row) => (
-                  <tr key={row.team}>
-                    <td className="team-cell">{row.team}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="odds-cell"
-                        disabled={!modelMarketOpen || maintenanceMode || row.backPrice === null}
-                        onClick={() =>
-                          row.backPrice !== null &&
-                          openSlip({ marketName: 'Match Winner', selection: row.team, side: 'back', odds: row.backPrice })
-                        }
-                      >
-                        <span className="price">{row.backPrice === null ? '—' : row.backPrice}</span>
-                        <span className="amount">{row.backAmount ?? '—'}</span>
-                      </button>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="odds-cell lay"
-                        disabled={!modelMarketOpen || maintenanceMode || row.layPrice === null}
-                        onClick={() =>
-                          row.layPrice !== null &&
-                          openSlip({ marketName: 'Match Winner', selection: row.team, side: 'lay', odds: row.layPrice })
-                        }
-                      >
-                        <span className="price">{row.layPrice === null ? '—' : row.layPrice}</span>
-                        <span className="amount">{row.layAmount ?? '—'}</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <div className="card muted">No Match Winner market for this match yet.</div>
-          )}
-          <p className="muted small" style={{ margin: '6px 2px 0' }}>
-            Prices come from the exchange book; amounts are matched credits. Where no offer exists, the model price is shown with “—” for the amount.
-          </p>
-
-          <div className="market-section">
-            <div className="section-header navy">
-              <span>Bookmaker Market</span>
-              <span className="sub">Zero Commission</span>
-            </div>
-            <table className="odds-table" aria-label="Bookmaker Market">
-              <thead>
-                <tr>
-                  <th className="team-h">Selection</th>
-                  <th className="back-h">Back</th>
-                  <th className="lay-h">Lay</th>
-                </tr>
-              </thead>
-              <tbody>
-                {modelOddsSelections.map((row) => (
-                  <tr key={row.team}>
-                    <td className="team-cell">{row.team}</td>
-                    <td>
-                      <button type="button" className="odds-cell suspended" disabled>
-                        <span className="price">Suspend</span>
-                      </button>
-                    </td>
-                    <td>
-                      <button type="button" className="odds-cell lay suspended" disabled>
-                        <span className="price">Suspend</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="muted small" style={{ margin: '6px 2px 0' }}>
-              Bookmaker prices are suspended — there is no bookmaker feed for this match.
-            </p>
-          </div>
-
-          <div className="market-section">
-            <div className="section-header teal">
-              <span>Fancy Bet</span>
-              <span className="sub">Odds only — no invented amounts</span>
-            </div>
-            <p className="muted small" style={{ margin: '8px 2px 0' }}>
-              Fancy prices are shown for reference — only Match Winner offers can be placed.
-            </p>
-            <Tabs value={fancyTab} onValueChange={setFancyTab} className="my-2.5 gap-0">
-              <TabsList aria-label="Fancy categories">
-                {FANCY_TABS.map((t) => (
-                  <TabsTrigger
-                    key={t}
-                    value={t}
-                    className="data-active:border-[var(--teal)] data-active:bg-[var(--teal)]"
-                  >
-                    {t}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-
-            <div className="flex items-center gap-2" style={{ margin: '10px 0' }}>
-              <span className="small" style={{ fontWeight: 800, color: 'var(--orange)', whiteSpace: 'nowrap' }}>
-                Premium Cricket
-              </span>
-              <Tabs
-                value={premiumTab}
-                onValueChange={(v) => setPremiumTab(v as 'All' | FancyCat)}
-                className="min-w-0 flex-1 gap-0"
-              >
-                <TabsList aria-label="Premium Cricket">
-                  {modelPremiumVisible.map((t) => (
-                    <TabsTrigger key={t} value={t}>
-                      {t}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </Tabs>
-            </div>
-
-            {!isLive && modelFancy.length === 0 && (
-              <div className="card muted">
-                Fancy markets open when a limited-overs match is live.
-              </div>
-            )}
-            {fancyTab !== 'All' && fancyTab !== 'Fancy' && (
-              <div className="card muted">
-                No markets in the “{fancyTab}” category — fancy markets come from live limited-overs matches.
-              </div>
-            )}
-            {(fancyTab === 'All' || fancyTab === 'Fancy') &&
-              modelFancyShown.map((m, idx) => (
-                <div className="fancy-row" key={`${m.name}-${idx}`}>
-                  <div className="fancy-name">
-                    {m.name}
-                    {m.line !== undefined && <span className="line">Line {m.line}</span>}
-                    {m.settled && m.result && <span className="line">Result: {m.result}</span>}
-                  </div>
-                  {m.settled && <Badge variant="outline">Settled</Badge>}
-                  {/* Display-only: the backend accepts Match Winner offers only,
-                      so fancy cells never open a bet slip. */}
-                  <div className="fancy-btn no static" aria-hidden="true">
-                    <span className="side-label">No</span>
-                    {m.no ? m.no.price : '—'}
-                    {m.no?.amount && <span className="amount">{m.no.amount}</span>}
-                  </div>
-                  <div className="fancy-btn yes static" aria-hidden="true">
-                    <span className="side-label">Yes</span>
-                    {m.yes ? m.yes.price : '—'}
-                    {m.yes?.amount && <span className="amount">{m.yes.amount}</span>}
-                  </div>
-                </div>
-              ))}
-            {(fancyTab === 'All' || fancyTab === 'Fancy') && isLive && modelFancyShown.length === 0 && (
-              <div className="card muted">No fancy markets in this category for this match.</div>
-            )}
-          </div>
+      {isLive && (
+        <div className="live-sync-row">
+          <LiveSyncBadge status={liveStatus} isLive={isLive} ageSec={effectiveAgeSec} />
         </div>
       )}
+
+      {!liveRatesAvailable && (
+        <div className="stale-banner" role="status">
+          {lastSnap
+            ? 'Live rates paused — betting unavailable. Showing score only.'
+            : 'Live rates not available for this match yet.'}
+        </div>
+      )}
+
+      <ScrapedMarketView
+        data={sData ?? lastSnap?.data ?? null}
+        home={event.home}
+        away={event.away}
+        league={event.league}
+        venue={event.venue}
+        matchFormat={event.matchFormat}
+        statusText={event.statusText}
+        selectionNames={selectionNames}
+        marketOpen={event.status !== 'finished'}
+        maintenanceMode={maintenanceMode}
+        stale={!liveRatesAvailable}
+        eventId={event.id}
+        positions={user ? positions : null}
+        onOpenSlip={openSlip}
+      />
 
       <BetSlipSheet
         slip={slip}
@@ -468,6 +360,9 @@ export function Market() {
         bettingAvailable={true}
         maintenanceMode={maintenanceMode}
         eventLabel={`${event.home} vs ${event.away}`}
+        existingIfWins={existingIfWins}
+        currentOdds={currentOdds}
+        onOddsChange={(odds) => setSlip((prev) => (prev ? { ...prev, odds } : prev))}
         onClose={closeSlip}
         onPlace={placeSlip}
       />

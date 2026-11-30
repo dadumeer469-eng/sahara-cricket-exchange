@@ -12,6 +12,7 @@
 // show). No-score rows render with NO score line at all.
 
 import { normaliseTeamName, scrapedScoreLines } from './scraped.ts'
+import { crexScoreLines } from './crexScore.ts'
 import type { ScrapedData, ScrapedScoreSide, ScrapedSelection } from './scraped.ts'
 import type { CricketEvent } from './api.ts'
 
@@ -58,6 +59,10 @@ export interface LiveAllItem {
   ageSec: number
   matchOdds: LiveAllMatchOdds | null
   data: ScrapedData | null
+  // Listing-gate flags (backend B-6; optional — the frontend computes the
+  // same gate from freshness + fancy rows when absent).
+  hasFreshScraped?: boolean
+  hasFancy?: boolean
 }
 
 /** Fresh = the scraper is currently pushing this match (same 60s rule as scraped.ts). */
@@ -93,12 +98,36 @@ export interface MergedRow {
   matchKey: string | null
   crexEvent: CricketEvent | null
   liveItem: LiveAllItem | null
+  /** True when the row's Crex event is live — the ONLY source of "live". */
+  crexLive: boolean
+}
+
+/** True when a scraped feed item carries fancy rows (listing-gate input). */
+export function hasFancyRows(item: LiveAllItem | null | undefined): boolean {
+  if (!item) return false
+  if (typeof item.hasFancy === 'boolean') return item.hasFancy
+  const rows = item.data?.fancy
+  return Array.isArray(rows) && rows.length > 0
 }
 
 /**
- * Merge Crex live events with the scraped feed. A cricket match present in
- * both shows ONCE (Crex event as the base, scraped item overlaid). Crex-only
- * and scraped-only rows keep their own sport section.
+ * The one-day listing gate for a merged live row (design-spec §4, F-3):
+ * the row's Crex event must be live AND a fresh scraped snapshot with fancy
+ * rows must exist for it. Scraped-only rows (no Crex event) never pass.
+ */
+export function passesLiveGate(row: MergedRow): boolean {
+  if (!row.crexEvent || !row.crexLive) return false
+  if (!row.liveItem || !isFreshLiveItem(row.liveItem)) return false
+  return hasFancyRows(row.liveItem)
+}
+
+/**
+ * Merge Crex live events with the scraped feed. Cricket ONLY (F-1):
+ * non-cricket feed items are dropped here — they never reach a list.
+ * A cricket match present in both shows ONCE (Crex event as the base,
+ * scraped item overlaid). Crex-only and scraped-only rows keep their own
+ * identity; scraped-only rows are still merged (they are dropped later by
+ * passesLiveGate — a row with no Crex event is never listed as live).
  */
 export function mergeLiveRows(
   crexEvents: CricketEvent[] | null | undefined,
@@ -109,7 +138,9 @@ export function mergeLiveRows(
   const crexLive = (Array.isArray(crexEvents) ? crexEvents : []).filter(
     (e) => e && (e.live || e.status === 'live'),
   )
-  const items = Array.isArray(liveItems) ? liveItems : []
+  const items = (Array.isArray(liveItems) ? liveItems : []).filter(
+    (i) => i && typeof i === 'object' && normaliseSport(i.sport) === 'cricket',
+  )
 
   for (const item of items) {
     if (!item || typeof item !== 'object') continue
@@ -126,7 +157,7 @@ export function mergeLiveRows(
     if (match) usedCrex.add(match.id)
     rows.push({
       key: match ? match.id : `scraped:${item.matchKey}`,
-      sport: normaliseSport(item.sport),
+      sport: 'cricket',
       home: match?.home ?? item.home,
       away: match?.away ?? item.away,
       title: item.title ?? null,
@@ -135,13 +166,14 @@ export function mergeLiveRows(
       matchKey: item.matchKey,
       crexEvent: match ?? null,
       liveItem: item,
+      crexLive: match ? match.live || match.status === 'live' : false,
     })
   }
   for (const e of crexLive) {
     if (usedCrex.has(e.id)) continue
     rows.push({
       key: e.id,
-      sport: normaliseSport(e.sport) === 'other' && e.sport ? normaliseSport(e.sport) : 'cricket',
+      sport: 'cricket',
       home: e.home,
       away: e.away,
       title: null,
@@ -150,6 +182,7 @@ export function mergeLiveRows(
       matchKey: null,
       crexEvent: e,
       liveItem: null,
+      crexLive: true,
     })
   }
   return rows
@@ -211,46 +244,21 @@ export function scoreFromScraped(data: ScrapedData | null | undefined, sport: Li
   return { lines, statusText: parsed.statusText }
 }
 
-/** Score from a Crex cricket event (innings array or plain string). */
+/** Score from a Crex cricket event (object / innings array / plain string). */
 export function scoreFromCrex(event: CricketEvent | null | undefined): ScoreDisplay | null {
   if (!event) return null
-  const score = event.score
-  if (!score) return null
-  if (typeof score === 'string') {
-    const trimmed = score.trim()
-    if (!trimmed) return null
-    return { lines: [trimmed], statusText: event.statusText ?? null }
-  }
-  if (!Array.isArray(score)) return null
-  const lines: string[] = []
-  for (const inn of score) {
-    if (!inn || typeof inn !== 'object' || typeof inn.runs !== 'number') continue
-    const label = (inn.team || '').trim()
-    const wkts = typeof inn.wickets === 'number' ? `/${inn.wickets}` : ''
-    const overs = inn.overs !== undefined && inn.overs !== '' ? ` (${inn.overs} ov)` : ''
-    let line = `${label} ${inn.runs}${wkts}${overs}`.trim()
-    if (typeof inn.wickets === 'number' && inn.wickets < 10) {
-      line += ` · ${10 - inn.wickets} wkts left`
-    }
-    if (line) lines.push(line)
-  }
+  const lines = crexScoreLines(event)
   if (lines.length === 0) return null
   return { lines, statusText: event.statusText ?? null }
 }
 
 /**
- * The score for a merged row. Priority: (a) fresh scraped snapshot score,
- * (b) Crex score for cricket. Null when NEITHER source has a score — the
- * row then renders with NO score line (never an invented score).
+ * The score for a merged row. CREX ONLY (F-9 / split rule): the scraped
+ * snapshot's score never drives score UI. Null when Crex has no score —
+ * the row then renders with NO score line (never an invented score).
  */
 export function scoreForRow(row: MergedRow): ScoreDisplay | null {
-  if (row.liveItem && isFreshLiveItem(row.liveItem) && row.liveItem.data) {
-    const fromScraped = scoreFromScraped(row.liveItem.data, row.sport)
-    if (fromScraped) return fromScraped
-  }
-  const fromCrex = scoreFromCrex(row.crexEvent)
-  if (fromCrex) return fromCrex
-  return null
+  return scoreFromCrex(row.crexEvent)
 }
 
 // ---------- Odds on a row ----------
@@ -265,8 +273,10 @@ export function oddsForRow(row: MergedRow): ScrapedSelection[] | null {
   return null
 }
 
-/** Market route for a row: Crex rows keep their market route, scraped-only rows get the scraped route. */
+/** Market route for a row: Crex rows keep their market route. Scraped-only
+ * rows have no market page anymore (the /market/scraped route was removed
+ * with cricket-only, F-1) — they link back to In-Play. */
 export function marketLinkForRow(row: MergedRow): string {
   if (row.crexEvent) return `/sports/market/${encodeURIComponent(row.crexEvent.id)}`
-  return `/market/scraped/${encodeURIComponent(row.matchKey ?? `${row.home}-vs-${row.away}`)}`
+  return '/in-play'
 }

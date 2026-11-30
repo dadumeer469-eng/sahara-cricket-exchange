@@ -1,6 +1,10 @@
+// Sports — cricket ONLY, today ONLY (design-spec §4, F-1/F-3).
+// Live matches are playing today by definition; upcoming/finished rows
+// must fall on today's PKT date.
 import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents } from '../api'
 import type { CricketEvent } from '../api'
+import { isTodayPkt } from '../pktDate'
 import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
 import { MatchRow } from '../components/MatchRow'
@@ -26,9 +30,9 @@ export function Sports() {
 
   const live = events.filter((e) => e.live || e.status === 'live')
   const upcoming = events
-    .filter((e) => e.status === 'upcoming')
+    .filter((e) => e.status === 'upcoming' && isTodayPkt(e.startTime))
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
-  const finished = events.filter((e) => e.status === 'finished')
+  const finished = events.filter((e) => e.status === 'finished' && isTodayPkt(e.startTime))
 
   return (
     <div>
@@ -54,7 +58,7 @@ export function Sports() {
 
       <h2 className="section-title">Upcoming</h2>
       {loaded && upcoming.length === 0 && !error && (
-        <div className="card muted">No upcoming matches right now.</div>
+        <div className="card muted">No matches today.</div>
       )}
       <div className="match-list">
         {upcoming.map((e) => (

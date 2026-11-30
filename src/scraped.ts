@@ -1,0 +1,308 @@
+// Scraped market snapshots from the Puppeteer scraper (owner's PC) via the
+// Railway backend. Contract: ~/workspace/sahara-learning/SCRAPED_MARKET_SHAPE.md
+// Pure helpers only — no React, no fetch — so they can be unit-tested with Node.
+//
+// Matching: the reference has no cbz-* ids, so a snapshot is matched to one
+// of our events by team names (normalised). Freshness: the scraper pushes on
+// change (<= every 2s), so a healthy snapshot is only seconds old. Older
+// than SCRAPED_FRESH_MAX_AGE_SEC means the scraper is off — fall back to
+// our own model odds and never show a stale scraped price as live.
+
+export interface ScrapedOddsSide {
+  price: number | null
+  amount: string | null
+}
+
+export interface ScrapedSelection {
+  team: string
+  back: ScrapedOddsSide | null
+  lay: ScrapedOddsSide | null
+  suspended: boolean
+}
+
+export interface ScrapedFancyRow {
+  name: string
+  no: ScrapedOddsSide | null
+  yes: ScrapedOddsSide | null
+  result: string | null
+}
+
+export interface ScrapedScoreSide {
+  team: string
+  short: string | null
+  runs: number | null
+  wickets: number | null
+  overs: string | number | null
+  oversTotal: number | null
+}
+
+export interface ScrapedWinProb {
+  team: string
+  pct: number
+}
+
+export interface ScrapedBallOver {
+  over: number
+  balls: string[]
+}
+
+export interface ScrapedData {
+  source?: string
+  matchKey?: string
+  home?: string
+  away?: string
+  title?: string | null
+  league?: string | null
+  venue?: string | null
+  score?: {
+    home: ScrapedScoreSide | null
+    away: ScrapedScoreSide | null
+    statusText?: string | null
+  } | null
+  winProbability?: ScrapedWinProb[]
+  ballByBall?: ScrapedBallOver[]
+  matchOdds?: {
+    matched?: string | null
+    matchedValue?: number | null
+    selections?: ScrapedSelection[]
+  } | null
+  bookmaker?: {
+    title?: string | null
+    selections?: ScrapedSelection[]
+  } | null
+  fancy?: ScrapedFancyRow[]
+  sectionsFound?: Record<string, boolean>
+  notes?: string[]
+}
+
+export interface ScrapedSnapshot {
+  matchKey: string
+  home: string
+  away: string
+  receivedAt: string
+  ageSec: number
+  data: ScrapedData
+}
+
+/** A snapshot older than this is stale — the scraper is off, fall back to the model. */
+export const SCRAPED_FRESH_MAX_AGE_SEC = 60
+
+/** Lowercase, strip punctuation, collapse spaces: "MI Emirates" -> "mi emirates". */
+export function normaliseTeamName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')
+}
+
+function slugTeam(name: string): string {
+  return normaliseTeamName(name).replace(/ /g, '-')
+}
+
+/** "abu-dhabi-knight-riders-vs-mi-emirates" — the same slug on both sides. */
+export function matchKeyFor(home: string, away: string): string {
+  return `${slugTeam(home)}-vs-${slugTeam(away)}`
+}
+
+export function isFreshSnapshot(snap: ScrapedSnapshot | null | undefined): boolean {
+  if (!snap) return false
+  const age = snap.ageSec
+  return typeof age === 'number' && Number.isFinite(age) && age >= 0 && age <= SCRAPED_FRESH_MAX_AGE_SEC
+}
+
+/** Find a snapshot for this event by team names (either order) or by matchKey. */
+export function findSnapshotForEvent(
+  snapshots: ScrapedSnapshot[] | null | undefined,
+  home: string,
+  away: string,
+): ScrapedSnapshot | null {
+  if (!Array.isArray(snapshots) || snapshots.length === 0) return null
+  const h = normaliseTeamName(home)
+  const a = normaliseTeamName(away)
+  const key = matchKeyFor(home, away)
+  for (const snap of snapshots) {
+    if (!snap || typeof snap !== 'object') continue
+    if (typeof snap.matchKey === 'string' && snap.matchKey === key) return snap
+    const sh = typeof snap.home === 'string' ? normaliseTeamName(snap.home) : ''
+    const sa = typeof snap.away === 'string' ? normaliseTeamName(snap.away) : ''
+    if (!sh || !sa) continue
+    if ((sh === h && sa === a) || (sh === a && sa === h)) return snap
+  }
+  return null
+}
+
+/** The snapshot to display for this event, or null when none / stale / unusable. */
+export function pickScrapedSnapshot(
+  snapshots: ScrapedSnapshot[] | null | undefined,
+  home: string,
+  away: string,
+): ScrapedSnapshot | null {
+  const snap = findSnapshotForEvent(snapshots, home, away)
+  if (!snap || !isFreshSnapshot(snap)) return null
+  if (!snap.data || typeof snap.data !== 'object') return null
+  return snap
+}
+
+// ---------- Display mapping (never throws on a missing section) ----------
+
+export interface ScrapedScoreLines {
+  innings: string[]
+  statusText: string | null
+}
+
+/** "ADKR 112/5 (16.0/20 ov)" lines + the status sentence, or null when unparsable. */
+export function scrapedScoreLines(data: ScrapedData | null | undefined): ScrapedScoreLines | null {
+  const score = data?.score
+  if (!score || typeof score !== 'object') return null
+  const innings: string[] = []
+  for (const side of [score.home, score.away]) {
+    if (!side || typeof side !== 'object' || typeof side.runs !== 'number') continue
+    const label = side.short || side.team || ''
+    const wkts = typeof side.wickets === 'number' ? `/${side.wickets}` : ''
+    const overs =
+      side.overs !== undefined && side.overs !== null && side.overs !== ''
+        ? ` (${side.overs}${typeof side.oversTotal === 'number' ? `/${side.oversTotal}` : ''} ov)`
+        : ''
+    innings.push(`${label} ${side.runs}${wkts}${overs}`.trim())
+  }
+  if (innings.length === 0) return null
+  return { innings, statusText: score.statusText ?? null }
+}
+
+export interface ScrapedOdds {
+  matched: string | null
+  selections: ScrapedSelection[]
+}
+
+/** Match Odds section, or null when the scraper found no selections. */
+export function scrapedMatchOdds(data: ScrapedData | null | undefined): ScrapedOdds | null {
+  const sels = data?.matchOdds?.selections
+  if (!Array.isArray(sels)) return null
+  const selections = sels.filter(
+    (s): s is ScrapedSelection => !!s && typeof s === 'object' && typeof s.team === 'string',
+  )
+  if (selections.length === 0) return null
+  return { matched: data?.matchOdds?.matched ?? null, selections }
+}
+
+/** Bookmaker section, or null when the scraper found no selections. */
+export function scrapedBookmaker(data: ScrapedData | null | undefined): ScrapedOdds | null {
+  const sels = data?.bookmaker?.selections
+  if (!Array.isArray(sels)) return null
+  const selections = sels.filter(
+    (s): s is ScrapedSelection => !!s && typeof s === 'object' && typeof s.team === 'string',
+  )
+  if (selections.length === 0) return null
+  return { matched: null, selections }
+}
+
+// ---------- Fancy Bet (one display shape for model + scraped rows) ----------
+
+export type FancyCat = 'Popular' | 'Match' | 'Innings' | 'Over' | 'Batsman'
+
+export interface FancyDisplayRow {
+  name: string
+  line?: number
+  no: { price: number; amount: string | null } | null
+  yes: { price: number; amount: string | null } | null
+  /** Full result text without the "Result: " prefix, e.g. "Over 1.5 (actual 3)". */
+  result: string | null
+  settled: boolean
+  category: FancyCat
+}
+
+/** Same categories the model markets use, by name — "20 Over ADKR" -> Over. */
+export function fancyCategoryForName(name: string): FancyCat {
+  const n = (name || '').toLowerCase()
+  // "Current Over Runs (Over 15)" (model) and "20 Over ADKR" / "16.3 Over ADKR"
+  // / "18th Over Runs Only ADKR" (scraped) are all over-run markets.
+  if (
+    n.includes('over runs') ||
+    /^\d+(\.\d+)?\s+over\b/.test(n) ||
+    /\b\d+(st|nd|rd|th)\s+over\b/.test(n)
+  )
+    return 'Over'
+  if (n.includes('innings total')) return 'Innings'
+  if (n.includes('fall of') || n.includes('wicket')) return 'Match'
+  if (n.includes('batsman')) return 'Batsman'
+  return 'Popular'
+}
+
+function scrapedSideToDisplay(side: ScrapedOddsSide | null | undefined): FancyDisplayRow['no'] {
+  if (!side || typeof side !== 'object' || typeof side.price !== 'number') return null
+  return { price: side.price, amount: side.amount ?? null }
+}
+
+/** Every scraped fancy row, in page order. Settled rows keep their result. */
+export function scrapedFancyRows(data: ScrapedData | null | undefined): FancyDisplayRow[] {
+  const rows = data?.fancy
+  if (!Array.isArray(rows)) return []
+  const out: FancyDisplayRow[] = []
+  for (const row of rows) {
+    if (!row || typeof row !== 'object' || typeof row.name !== 'string') continue
+    out.push({
+      name: row.name,
+      no: scrapedSideToDisplay(row.no),
+      yes: scrapedSideToDisplay(row.yes),
+      result: typeof row.result === 'string' ? row.result : null,
+      settled: typeof row.result === 'string' && row.result.length > 0,
+      category: fancyCategoryForName(row.name),
+    })
+  }
+  return out
+}
+
+/** Structural shape of a model fancy market (from api.ts) — no import needed. */
+export interface ModelFancyMarketLike {
+  name: string
+  status: string
+  line?: number
+  selections?: Array<{ name: string; odds: number }>
+  result?: { actual?: number; winningSelection?: string }
+}
+
+/** A model fancy market in the same display shape as a scraped row. */
+export function modelFancyToDisplay(m: ModelFancyMarketLike): FancyDisplayRow {
+  const sels = Array.isArray(m.selections) ? m.selections : []
+  const overSel = sels.find((s) => /^over/i.test(s.name))
+  const underSel = sels.find((s) => /^under/i.test(s.name))
+  const settled = m.status === 'settled'
+  let result: string | null = null
+  if (settled && m.result?.winningSelection) {
+    result = m.result.winningSelection
+    if (m.result.actual !== undefined) result += ` (actual ${m.result.actual})`
+  }
+  return {
+    name: m.name,
+    line: m.line,
+    no: underSel ? { price: underSel.odds, amount: null } : null,
+    yes: overSel ? { price: overSel.odds, amount: null } : null,
+    result,
+    settled,
+    category: fancyCategoryForName(m.name),
+  }
+}
+
+// ---------- Small display helpers ----------
+
+/** 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 4 -> "4th", 11 -> "11th", 16 -> "16th". */
+export function ordinal(n: number): string {
+  const mod100 = n % 100
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`
+  const mod10 = n % 10
+  if (mod10 === 1) return `${n}st`
+  if (mod10 === 2) return `${n}nd`
+  if (mod10 === 3) return `${n}rd`
+  return `${n}th`
+}
+
+/** Ball chip class: "4" -> four (green), "6" -> six (orange), "W" -> wicket (red). */
+export function ballClass(ball: string): string {
+  const b = (ball || '').trim().toLowerCase()
+  if (b === '4') return 'four'
+  if (b === '6') return 'six'
+  if (b === 'w') return 'wicket'
+  if (b === 'wd' || b === 'nb') return 'extra'
+  return ''
+}

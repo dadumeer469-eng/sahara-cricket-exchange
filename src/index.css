@@ -443,6 +443,28 @@ input, select { font: inherit; }
 .fancy-btn.yes { background: var(--back-blue); }
 .fancy-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .fancy-btn .side-label { display: block; font-size: 10px; font-weight: 700; opacity: 0.9; }
+.fancy-btn .amount { display: block; font-size: 11px; font-weight: 600; opacity: 0.85; }
+
+/* Bookmaker display-only price cells (scraped prices are not clickable). */
+.odds-cell.static:disabled { opacity: 1; cursor: default; }
+
+/* ---------- Scraped live block: win % + ball-by-ball (reference market page) ---------- */
+.winprob { margin: 12px 2px 4px; }
+.winprob-labels { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text); }
+.winprob-labels span:last-child { text-align: right; }
+.winprob-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; margin-top: 6px; background: var(--navy-700); }
+.winprob-seg { height: 100%; }
+.winprob-seg.first { background: var(--back-blue); }
+.winprob-seg.second { background: var(--lay-rose); }
+
+.bbb { margin: 10px 2px 4px; display: flex; flex-direction: column; gap: 6px; }
+.bbb-over { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bbb-label { font-size: 13px; color: var(--muted); font-weight: 700; min-width: 34px; }
+.bbb-ball { min-width: 28px; height: 28px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--navy-700); color: var(--text); font-size: 13px; font-weight: 800; }
+.bbb-ball.four { background: var(--green); color: #fff; }
+.bbb-ball.six { background: var(--orange); color: #fff; }
+.bbb-ball.wicket { background: var(--red); color: #fff; }
+.bbb-ball.extra { background: var(--navy-600); color: var(--muted); }
 
 /* ---------- Bet slip (shadcn Sheet content keeps the .sheet look) ---------- */
 .sheet {

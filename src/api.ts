@@ -168,6 +168,8 @@ export interface AdminStats {
   [key: string]: unknown
 }
 
+import type { ScrapedSnapshot } from './scraped'
+
 // ---------- Auth ----------
 
 export async function login(email: string, password: string): Promise<{ accessToken: string; user: User }> {
@@ -246,6 +248,26 @@ export async function fetchMyOffers(): Promise<Offer[]> {
 
 export async function cancelOffer(offerId: string): Promise<unknown> {
   return request<unknown>(`/exchange/cancel/${encodeURIComponent(offerId)}`, { method: 'POST' })
+}
+
+// ---------- Scraped market snapshots (Puppeteer on the owner's PC) ----------
+
+// The scraper pushes full-market snapshots to the backend; the frontend reads
+// the latest per match. Contract: ~/workspace/sahara-learning/SCRAPED_MARKET_SHAPE.md
+// The list is empty until the owner's PC scraper runs — that is normal, and
+// the market page falls back to our own model data in that case.
+export async function fetchScrapedRates(): Promise<ScrapedSnapshot[]> {
+  const data = await request<unknown>('/api/scraped-rates')
+  return Array.isArray(data) ? (data as ScrapedSnapshot[]) : []
+}
+
+export async function fetchScrapedRate(key: string): Promise<ScrapedSnapshot | null> {
+  try {
+    return await request<ScrapedSnapshot>(`/api/scraped-rates/${encodeURIComponent(key)}`)
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null
+    throw e
+  }
 }
 
 // ---------- Admin ----------

@@ -28,6 +28,10 @@ export interface PositionGroup {
   eventId: string
   eventLabel: string
   market: string
+  /** Fancy only: the fancy row name this group belongs to (contract field
+   * `selection`). One group per (event, market, row) — several fancy rows
+   * must never collapse into one group. */
+  selection?: string
   selections: PositionSelection[]
   /** Count of open bets/offers feeding this group. */
   openBets: number
@@ -88,6 +92,11 @@ interface RawPositionRow {
   ifSelectionWins?: number
   openBets?: number
   totalStaked?: number
+  /** B-8 contract shape: one group row carries its selections nested. */
+  selections?: Array<{ name?: string; selection?: string; ifWins?: number; if_wins?: number }>
+  unmatchedEscrow?: number
+  openPairs?: number
+  openOffers?: number
 }
 
 function rowIfWins(r: RawPositionRow): number | null {
@@ -98,10 +107,13 @@ function rowIfWins(r: RawPositionRow): number | null {
 }
 
 /**
- * Normalise GET /exchange/positions into PositionGroup[]. Accepts either
- * `{positions: [...]}` or a bare array; rows without a numeric ifWins are
- * dropped (never guessed). Returns null when the payload carries no usable
- * positions at all.
+ * Normalise GET /exchange/positions into PositionGroup[]. Accepts the B-8
+ * contract shape `{positions: [{eventId, market, selection?, selections:
+ * [{name, ifWins}]}]}` (one group per event+market, + fancy row name) as
+ * well as a bare array and the older flat row shape
+ * `{eventId, market, selection, ifWins}`. Rows without a numeric ifWins
+ * are dropped (never guessed). Returns null when the payload carries no
+ * usable positions at all.
  */
 export function parsePositionsResponse(
   data: unknown,
@@ -118,19 +130,15 @@ export function parsePositionsResponse(
     const e = events.find((ev) => ev.id === eventId)
     return e ? `${e.home} vs ${e.away}` : eventId
   }
-  for (const r of rows) {
-    const eventId = r.eventId ?? r.event_id
-    const market = r.market
-    const selection = r.selection
-    const ifWins = rowIfWins(r)
-    if (!eventId || !market || !selection || ifWins === null) continue
-    const key = `${eventId}|${market}`
+  const groupFor = (eventId: string, market: string, selection: string | undefined): PositionGroup => {
+    const key = `${eventId}|${market}|${selection ?? ''}`
     let g = byKey.get(key)
     if (!g) {
       g = {
         eventId,
-        eventLabel: r.eventLabel ?? r.event_label ?? labelFor(eventId),
+        eventLabel: labelFor(eventId),
         market,
+        selection,
         selections: [],
         openBets: 0,
         totalStaked: 0,
@@ -138,11 +146,44 @@ export function parsePositionsResponse(
       }
       byKey.set(key, g)
     }
-    g.selections.push({ selection, ifWins })
+    return g
+  }
+  for (const r of rows) {
+    const eventId = r.eventId ?? r.event_id
+    const market = r.market
+    if (!eventId || !market) continue
+    // Nested contract shape: `selection` is the fancy ROW name and belongs
+    // in the group key (one group per row). Flat shape: `selection` is the
+    // per-selection name and belongs in the group's selections list.
+    const groupSelection = Array.isArray(r.selections) ? r.selection : undefined
+    const g = groupFor(eventId, market, groupSelection)
+    if (g.eventLabel === eventId && (r.eventLabel ?? r.event_label)) {
+      g.eventLabel = r.eventLabel ?? r.event_label ?? g.eventLabel
+    }
     g.openBets += typeof r.openBets === 'number' ? r.openBets : 0
     g.totalStaked += typeof r.totalStaked === 'number' ? r.totalStaked : 0
+    // Nested contract shape: selections[] carries the per-selection figures.
+    if (Array.isArray(r.selections)) {
+      for (const s of r.selections) {
+        const name = s.name ?? s.selection
+        const ifWins =
+          typeof s.ifWins === 'number'
+            ? s.ifWins
+            : typeof s.if_wins === 'number'
+              ? s.if_wins
+              : null
+        if (!name || ifWins === null) continue
+        g.selections.push({ selection: name, ifWins })
+      }
+      continue
+    }
+    // Flat legacy shape: one row = one selection.
+    const selection = r.selection
+    const ifWins = rowIfWins(r)
+    if (!selection || ifWins === null) continue
+    g.selections.push({ selection, ifWins })
   }
-  return [...byKey.values()]
+  return [...byKey.values()].filter((g) => g.selections.length > 0)
 }
 
 // ---------- Client stopgap aggregation (approximate — see header) ----------
@@ -179,13 +220,15 @@ export function computeStopgapPositions(
     loseOn: Map<string, number>
     bets: number
     staked: number
+    /** Fancy only: the row name — one group per row, never merged. */
+    selection?: string
   }
   const groups = new Map<string, Legs>()
-  const groupFor = (eventId: string, market: string): Legs => {
-    const key = `${eventId}|${market}`
+  const groupFor = (eventId: string, market: string, subKey = ''): Legs => {
+    const key = `${eventId}|${market}|${subKey}`
     let g = groups.get(key)
     if (!g) {
-      g = { winOn: new Map(), loseOn: new Map(), bets: 0, staked: 0 }
+      g = { winOn: new Map(), loseOn: new Map(), bets: 0, staked: 0, selection: subKey || undefined }
       groups.set(key, g)
     }
     return g
@@ -197,8 +240,9 @@ export function computeStopgapPositions(
     winIfWins: number,
     loseIfWins: number,
     stake: number,
+    subKey = '',
   ) => {
-    const g = groupFor(eventId, market)
+    const g = groupFor(eventId, market, subKey)
     g.winOn.set(selection, (g.winOn.get(selection) ?? 0) + winIfWins)
     g.loseOn.set(selection, (g.loseOn.get(selection) ?? 0) + loseIfWins)
     g.bets += 1
@@ -218,19 +262,29 @@ export function computeStopgapPositions(
     const matched = typeof o.matched === 'number' ? o.matched : 0
     if (!(matched > 0)) continue // unmatched escrow is not a position
     const odds = o.odds ?? 0
-    if (!(odds > 1)) continue
     const eventId = o.event_id ?? o.eventId ?? ''
     if (!eventId) continue
-    if (o.side === 'back') {
+    if (o.side === 'yes' || o.side === 'no') {
+      // Fancy offer (1:1 escrow): a "yes" is a bet ON "Yes" (+m if Yes
+      // wins, −m if No wins); a "no" is a bet ON "No". Grouped per row
+      // (o.selection is the row name) so rows never merge. Fancy prices
+      // are run lines (1..1000) — a price of 1 is valid, so no
+      // decimal-odds (> 1) gate applies here.
+      const outcome = o.side === 'yes' ? 'Yes' : 'No'
+      addBet(eventId, 'Fancy', outcome, matched, -matched, matched, o.selection)
+    } else if (o.side === 'back') {
+      if (!(odds > 1)) continue
       addBet(eventId, 'Match Winner', o.selection, matched * (odds - 1), -matched, matched)
     } else if (o.side === 'lay') {
+      if (!(odds > 1)) continue
       addBet(eventId, 'Match Winner', o.selection, -matched * (odds - 1), matched, matched)
     }
   }
 
   const out: PositionGroup[] = []
   for (const [key, g] of groups) {
-    const [eventId, market] = key.split('|')
+    const [eventId, market, ...rest] = key.split('|')
+    const subKey = rest.join('|')
     const sels = selectionsFor(eventId, market)
     const allSels = new Set([...sels, ...g.winOn.keys(), ...g.loseOn.keys()])
     const selections: PositionSelection[] = []
@@ -246,6 +300,7 @@ export function computeStopgapPositions(
       eventId,
       eventLabel: labelFor(eventId),
       market,
+      selection: g.selection ?? (subKey || undefined),
       selections,
       openBets: g.bets,
       totalStaked: g.staked,
@@ -266,4 +321,24 @@ export function findIfWins(
   const g = groups.find((x) => x.eventId === eventId && x.market === market)
   if (!g) return null
   return g.selections.find((s) => s.selection === selection)?.ifWins ?? null
+}
+
+/**
+ * Fancy slip preview: the current position on one fancy ROW's outcome.
+ * A fancy group is keyed by the row name (`group.selection`) and its
+ * selections are the two outcomes, "Yes" / "No" — so the lookup is
+ * (event, market 'Fancy', row name) then the outcome selection.
+ */
+export function findFancyIfWins(
+  groups: PositionGroup[] | null,
+  eventId: string,
+  rowName: string,
+  outcome: 'Yes' | 'No',
+): number | null {
+  if (!groups) return null
+  const g = groups.find(
+    (x) => x.eventId === eventId && x.market === 'Fancy' && x.selection === rowName,
+  )
+  if (!g) return null
+  return g.selections.find((s) => s.selection === outcome)?.ifWins ?? null
 }

@@ -220,10 +220,13 @@ export function Multi() {
                 </p>
               )}
               {positions.map((g) => (
-                <div className="card position-card" key={`${g.eventId}|${g.market}`}>
+                <div className="card position-card" key={`${g.eventId}|${g.market}|${g.selection ?? ''}`}>
                   <div className="position-head">
                     <div className="position-title">{g.eventLabel}</div>
-                    <div className="muted small">{g.market}</div>
+                    <div className="muted small">
+                      {g.market}
+                      {g.selection ? ` · ${g.selection}` : ''}
+                    </div>
                   </div>
                   {g.selections.map((s) => (
                     <div className="position-row" key={s.selection}>

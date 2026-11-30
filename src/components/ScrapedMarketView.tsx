@@ -20,7 +20,9 @@ import { Fragment, useState } from 'react'
 import { formatLeagueName } from '../api'
 import {
   ballClass,
+  fancyDisplayName,
   fancyRowsForTab,
+  isOverlayRowName,
   scrapedBookmaker,
   scrapedFancyRows,
   scrapedMatchOdds,
@@ -37,10 +39,21 @@ export interface SlipRequest {
   selection: string
   side: 'back' | 'lay' | 'no' | 'yes'
   odds: number
+  /**
+   * Fancy only: the row's position in the snapshot's `data.fancy` array.
+   * The slip resolves its live price by this index, never by `selection`
+   * (the live scraper names every fancy row "Ball Running", so a name
+   * lookup hits the wrong row). The offer payload still sends `selection`
+   * (the backend validates by name) — see Market.tsx.
+   */
+  rowIndex?: number
+  /** What the slip header shows; for overlay-named rows this is "Fancy N". */
+  displayName?: string
 }
 
 interface ScrapedMarketViewProps {
-  /** Fresh snapshot data, or the last-known data in stale mode (prices emptied). */
+  /** Fresh snapshot data. The view renders ONLY when the snapshot is fresh
+   * (Market.tsx gates on it) — never an all-dash table (bug 1). */
   data: ScrapedData | null
   home: string
   away: string
@@ -48,8 +61,6 @@ interface ScrapedMarketViewProps {
   venue?: string | null
   matchFormat?: string | null
   statusText?: string | null
-  /** Selection names for the no-rates table (from the event's Match Winner market). */
-  selectionNames: string[]
   marketOpen: boolean
   maintenanceMode: boolean
   /** True when no FRESH snapshot exists — prices render as "—". */
@@ -83,7 +94,6 @@ export function ScrapedMarketView({
   venue,
   matchFormat,
   statusText,
-  selectionNames,
   marketOpen,
   maintenanceMode,
   stale,
@@ -110,20 +120,14 @@ export function ScrapedMarketView({
     suspended: s.suspended,
     ballRunning: s.ballRunning === true,
   }))
-  // No-rates mode: selection names only, every cell "—" (no numbers invented).
-  const displayOdds: OddsRow[] =
-    oddsSelections.length > 0
-      ? oddsSelections
-      : selectionNames.map((team) => ({
-          team,
-          backPrice: null,
-          backAmount: null,
-          layPrice: null,
-          layAmount: null,
-          suspended: false,
-          ballRunning: false,
-        }))
-  const matchedText = stale ? '—' : (sOdds?.matched ?? '—')
+  // No-rates mode no longer renders this view at all (Market.tsx gates on
+  // a fresh snapshot — an all-dash table is never shown, bug 1). So the
+  // odds table renders ONLY scraped selections; when the fresh snapshot
+  // carries no Match Odds selections, the empty-state note shows instead.
+  const displayOdds: OddsRow[] = oddsSelections
+  // (No "Match Odds" pill / Matched row: the owner's final design
+  // reference shows the table standing alone. The matched total is real
+  // scraper data and stays in the snapshot — it is simply not displayed.)
   const bookmakerRows: OddsRow[] = (sBook?.selections ?? []).map((s) => ({
     team: s.team,
     backPrice: s.back?.price ?? null,
@@ -270,19 +274,8 @@ export function ScrapedMarketView({
         </div>
       )}
 
-      {/* ---- Match Odds ---- */}
-      <div className="odds-pill-row">
-        <span className="odds-pill">Match Odds</span>
-        <span className="matched">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-            <rect x="4" y="12" width="4" height="8" rx="1" />
-            <rect x="10" y="7" width="4" height="13" rx="1" />
-            <rect x="16" y="3" width="4" height="17" rx="1" />
-          </svg>
-          Matched {matchedText}
-        </span>
-      </div>
-
+      {/* ---- Match Odds: the table stands alone (owner's final reference
+           has no "Match Odds" pill / Matched row above it) ---- */}
       {displayOdds.length > 0 ? (
         <table className="odds-table" aria-label="Match Odds">
           <colgroup>
@@ -367,6 +360,9 @@ export function ScrapedMarketView({
             <tbody>
               {bookmakerRows.map((row) => {
                 const off = row.suspended || row.ballRunning
+                // A row with no prices and no suspend state must never
+                // render as a greyed-out row with no state label: say so.
+                const noPrices = row.backPrice === null && row.layPrice === null
                 return (
                   <Fragment key={row.team}>
                     <tr>
@@ -374,6 +370,10 @@ export function ScrapedMarketView({
                       {off ? (
                         <td colSpan={2} className="suspend-cell" aria-disabled="true">
                           <span className="suspend-label">{suspendLabel(row.ballRunning, false)}</span>
+                        </td>
+                      ) : noPrices ? (
+                        <td colSpan={2} className="suspend-cell" aria-disabled="true">
+                          <span className="suspend-label">No prices</span>
                         </td>
                       ) : (
                         <>
@@ -445,9 +445,14 @@ export function ScrapedMarketView({
                   : `No markets in the “${fancyTab}” category for this match.`}
               </div>
             )}
-            {fancyShown.map((m, idx) => (
+            {sFancy.some((m) => isOverlayRowName(m.name)) && (
+              <p className="muted small" style={{ margin: '6px 2px 0' }}>
+                Row names unavailable from the live feed — rows are listed in feed order.
+              </p>
+            )}
+            {fancyShown.map((m) => (
               <FancyRow
-                key={`${m.name}-${idx}`}
+                key={m.index}
                 row={m}
                 stale={stale}
                 disabled={!marketOpen || maintenanceMode}
@@ -479,9 +484,9 @@ export function ScrapedMarketView({
             {fancyShown.length === 0 && (
               <div className="card muted">No premium markets for this match.</div>
             )}
-            {fancyShown.map((m, idx) => (
+            {fancyShown.map((m) => (
               <FancyRow
-                key={`${m.name}-${idx}`}
+                key={m.index}
                 row={m}
                 stale={stale}
                 disabled={!marketOpen || maintenanceMode}
@@ -510,10 +515,23 @@ function FancyRow({
   const canBet = !disabled && !stale && !off && !m.settled
   const noPrice = m.no?.price ?? null
   const yesPrice = m.yes?.price ?? null
+  const label = fancyDisplayName(m)
+  // The slip identity is the ROW INDEX (plus side) — never the name: the
+  // live feed names every row "Ball Running". The payload still sends the
+  // raw name (the backend validates by name); the slip header shows the
+  // display label so the user can tell the rows apart.
+  const slipFor = (side: 'no' | 'yes', odds: number): SlipRequest => ({
+    marketName: 'Fancy',
+    selection: m.name,
+    side,
+    odds,
+    rowIndex: m.index,
+    displayName: label,
+  })
   return (
     <div className="fancy-row">
       <div className="fancy-name">
-        {m.name}
+        {label}
         {m.line !== undefined && <span className="line">Line {m.line}</span>}
         {m.settled && m.result && <span className="line result">Result: {m.result}</span>}
       </div>
@@ -530,7 +548,7 @@ function FancyRow({
             aria-disabled={!canBet || noPrice === null}
             onClick={() =>
               noPrice !== null &&
-              onOpenSlip({ marketName: 'Fancy', selection: m.name, side: 'no', odds: noPrice })
+              onOpenSlip(slipFor('no', noPrice))
             }
           >
             <span className="side-label">No</span>
@@ -544,7 +562,7 @@ function FancyRow({
             aria-disabled={!canBet || yesPrice === null}
             onClick={() =>
               yesPrice !== null &&
-              onOpenSlip({ marketName: 'Fancy', selection: m.name, side: 'yes', odds: yesPrice })
+              onOpenSlip(slipFor('yes', yesPrice))
             }
           >
             <span className="side-label">Yes</span>

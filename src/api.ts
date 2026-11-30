@@ -170,7 +170,7 @@ export interface Offer {
   event_id?: string
   eventId?: string
   selection: string
-  side: 'back' | 'lay'
+  side: 'back' | 'lay' | 'no' | 'yes'
   odds: number
   stake: number
   matched?: number

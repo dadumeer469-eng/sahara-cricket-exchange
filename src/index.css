@@ -658,6 +658,11 @@ input, select { font: inherit; }
   background: var(--card);
 }
 .live-sync-badge.live { color: var(--green); border-color: #1f5c38; background: #132c22; }
+/* Stable badge + separate ageing indicator (defect 5): the wrap keeps the
+ * green badge and the amber "Updating…" side by side; the indicator never
+ * replaces the badge. */
+.live-sync-wrap { display: inline-flex; align-items: center; gap: 8px; }
+.live-sync-updating { font-size: 12px; font-weight: 700; color: var(--amber-warn); white-space: nowrap; }
 .live-sync-row { display: flex; justify-content: flex-end; margin: 0 0 8px; }
 .match-score-line {
   color: var(--text);
@@ -732,8 +737,10 @@ input, select { font: inherit; }
    ========================================================================== */
 :root {
   --pill-orange: #f5a623;
-  --back: #5f8fb4;
-  --lay: #b0788a;
+  /* Back / Lay fills measured from the owner's final design reference
+   * (exchange screenshot, 1 Dec 04:26): light sky blue / light pink. */
+  --back: #74b4e2;
+  --lay: #e293a8;
   --back-text: #10243a;
   --lay-text: #2b1218;
   --amount-text: #1d3a4d;
@@ -747,7 +754,7 @@ input, select { font: inherit; }
   --teal-score: #35d0c5;
   --gold-ball: #f7c948;
   --meta-grey: #8fa0b3;
-  --needs-strip: #fffdf4;
+  --needs-strip: #fff3d6;
   --needs-text: #9a7414;
   --live-green: #1e9e5a;
   --profit-green: #148040;
@@ -768,7 +775,13 @@ input, select { font: inherit; }
 
 /* ---------- Score card (§6) ---------- */
 .score-card { background: var(--navy-800-spec); color: #fff; margin: 8px -10px 0; }
-.score-card .sc-row1 { padding: 12px 12px 10px; min-height: 76px; }
+.score-card .sc-row1 { padding: 12px 12px 10px; min-height: 76px; display: flex; align-items: center; gap: 12px; }
+/* Flag circle — rendered ONLY when the backend ships a real Crex flagUrl;
+ * a failed image removes the circle (onError hides it) rather than
+ * leaving a placeholder. */
+.score-card .sc-flag {
+  width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: none;
+}
 .score-card .sc-teamline { font-size: 18px; font-weight: 800; line-height: 1.2; }
 .score-card .sc-code { font-variant-numeric: tabular-nums; }
 .score-card .sc-innings { font-size: 13px; font-weight: 400; color: var(--meta-grey); margin-left: 6px; }
@@ -788,12 +801,6 @@ input, select { font: inherit; }
   min-height: 40px; display: flex; align-items: center; justify-content: center;
   font-size: 16px; font-weight: 700; padding: 6px 12px; text-align: center;
 }
-.score-card .sc-over {
-  background: var(--surface); color: var(--ink);
-  height: 48px; display: flex; align-items: center; padding: 0 12px;
-  border-top: 1px solid var(--line-light);
-}
-.score-card .sc-overlabel { font-size: 16px; font-weight: 700; }
 .score-card .sc-detail {
   background: var(--surface); color: var(--ink);
   padding: 12px; border-top: 1px solid var(--line-light);

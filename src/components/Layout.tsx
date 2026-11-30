@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { fetchMyOffers, fetchPublicSettings, fetchWallet } from '../api'
@@ -33,17 +33,23 @@ export function useSiteSettings(): SiteSettings | null {
 
 /** Re-run `fn` every `ms` and whenever the top-bar refresh button is tapped. */
 export function useAutoRefresh(fn: () => void, ms = 30000) {
+  // Bug 2 hardening: the interval must always call the LATEST `fn`, not the
+  // one captured at mount. The old effect closed over the mount-time
+  // callback, so after a client-side navigation (e.g. market A -> market
+  // B) the poll kept fetching market A while the URL said B — a stale
+  // match's data on the wrong page. A ref tracks the latest callback.
+  const fnRef = useRef(fn)
+  fnRef.current = fn
   useEffect(() => {
-    fn()
-    const id = window.setInterval(fn, ms)
-    const onRefresh = () => fn()
+    const tick = () => fnRef.current()
+    tick()
+    const id = window.setInterval(tick, ms)
+    const onRefresh = () => fnRef.current()
     window.addEventListener('sahara:refresh', onRefresh)
     return () => {
       window.clearInterval(id)
       window.removeEventListener('sahara:refresh', onRefresh)
     }
-    // fn is intentionally a stable useCallback in callers; re-subscribe only on ms change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ms])
 }
 

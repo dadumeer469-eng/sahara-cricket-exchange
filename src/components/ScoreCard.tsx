@@ -3,10 +3,13 @@
 // provides it; missing elements are omitted, never guessed.
 //
 // Deliberately ABSENT (Crex provides none of these — gap-analysis §14.2):
-//   - flag image / flag circle (no flag URL in any Crex response)
+//   - flag image / flag circle — rendered ONLY when the backend ships a
+//     real Crex flagUrl on the event; never guessed, never a local mapping
 //   - gold "Ball" label (no Crex field carries that meaning)
 //   - batsmen, bowler, partnership, last wicket, session, overs-left-today
-//   - ball circles / per-ball values / over history / "Overs >" link
+//   - ball circles / per-ball values / over history / "Overs >" link:
+//     with no per-ball data the over strip is NOT rendered at all (a blank
+//     white strip is worse than no strip — defect 3)
 //   - full-scorecard link (Crex provides no full card)
 // The card re-spaces itself when any element is absent (§6.8).
 import { formatLeagueName } from '../api'
@@ -16,7 +19,6 @@ import { pktTimeString } from '../pktDate'
 
 export function ScoreCard({ event }: { event: CricketEvent }) {
   const card = crexScoreCard(event)
-  const isLive = event.live || event.status === 'live'
   const isFinished = event.status === 'finished'
 
   // Not started (or no Crex innings data yet): teams + start time + venue
@@ -47,11 +49,26 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
   if (card.dayNumber !== null) metaItems.push(`Day ${card.dayNumber}`)
   // Session and Overs Left Today are NOT available from Crex — never printed.
 
-  const showDetail = card.firstInningsText !== null || (isFinished && card.statusText !== null)
+  // All innings, both teams (defect 4) — the card used to show only the
+  // batting side's innings. Rendered only when the live payload carries
+  // innings data; nothing is shown for a match that has not started.
+  const showDetail = card.allInningsText !== null || (isFinished && card.statusText !== null)
 
   return (
     <div className="score-card" role="status">
       <div className="sc-row1">
+        {event.flagUrl ? (
+          <img
+            className="sc-flag"
+            src={event.flagUrl}
+            alt={teamLabel}
+            onError={(e) => {
+              // A flag that fails to load is removed, never replaced with
+              // initials or a coloured disc (spec §6.2).
+              ;(e.currentTarget as HTMLImageElement).style.display = 'none'
+            }}
+          />
+        ) : null}
         <div className="sc-teams">
           <div className="sc-teamline">
             <span className="sc-code">{teamLabel}</span>
@@ -78,15 +95,13 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
 
       {card.needsText && <div className="sc-needs">{card.needsText}</div>}
 
-      {isLive && card.overNumber !== null && (
-        <div className="sc-over">
-          <span className="sc-overlabel">Over {card.overNumber}</span>
-        </div>
-      )}
-
       {showDetail && (
         <div className="sc-detail">
-          {card.firstInningsText && <div className="sc-detail-row">{card.firstInningsText}</div>}
+          {card.allInningsText?.map((line) => (
+            <div key={line} className="sc-detail-row">
+              {line}
+            </div>
+          ))}
           {isFinished && card.statusText && (
             <div className="sc-detail-row sc-result">{card.statusText}</div>
           )}

@@ -3,9 +3,9 @@
 // Data split (§0.1), enforced here:
 //   - Score / status / fixtures: CREX ONLY, via <ScoreCard/> above.
 //   - ALL rates: SCRAPER ONLY, via <ScrapedMarketView/>. No-rate = no-show:
-//     when no fresh snapshot exists the price cells render "—" with a
-//     "Live rates unavailable — betting paused" banner. No model price is
-//     ever rendered or bet upon (the old model fallback is deleted).
+//     when no fresh snapshot exists the market tables are NOT rendered at
+//     all (never an all-dash table — bug 1); only the stale banner shows.
+//     No model price is ever rendered or bet upon.
 //   - P/L: the user's OWN backend positions (GET /exchange/positions,
 //     stopgap aggregation while the endpoint is undeployed).
 // Live push (WebSocket) still applies snapshots in ~1s; a 1s staleness
@@ -30,7 +30,7 @@ import { NoticeBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings
 import { MarketSkeleton } from '../components/loading-skeletons'
 import { isFreshSnapshot, pickScrapedSnapshot, scrapedFancyRows, scrapedMatchOdds } from '../scraped'
 import type { ScrapedSnapshot } from '../scraped'
-import { computeStopgapPositions, findIfWins, parsePositionsResponse } from '../positions'
+import { computeStopgapPositions, findFancyIfWins, findIfWins, parsePositionsResponse } from '../positions'
 import type { PositionGroup } from '../positions'
 import { BetSlipSheet } from '../components/BetSlipSheet'
 import type { SlipState } from '../components/BetSlipSheet'
@@ -124,6 +124,29 @@ export function Market() {
 
   useAutoRefresh(load)
 
+  // Bug 2 hardening (owner's screenshot showed another match's score on a
+  // market page): when the route's eventId changes, NOTHING from the
+  // previous match may survive — no stale event (hence no stale ScoreCard),
+  // no stale snapshot/lastSnap (hence no stale prices or fancy names), no
+  // stale slip or positions. The old `useAutoRefresh` interval also kept
+  // calling the mount-time `load` closure; see Layout.tsx (latest-fn ref).
+  useEffect(() => {
+    setEvent(null)
+    setScraped(null)
+    setLastSnap(null)
+    setError(null)
+    setLoaded(false)
+    setSlip(null)
+    setStake('100')
+    setSlipError(null)
+    setSlipDone(null)
+    setPositions(null)
+    lastWsReceivedAt.current = ''
+    load()
+    // `load` is intentionally not a dep: this runs on eventId change only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId])
+
   // Positions refresh when the user/event becomes known and after placing.
   useEffect(() => {
     loadPositions()
@@ -188,7 +211,13 @@ export function Market() {
     }
     const sData = scraped.data
     if (slip.marketName === 'Fancy') {
-      const row = scrapedFancyRows(sData).find((r) => r.name === slip.selection)
+      // Resolve the fancy row by ROW INDEX, never by name: the live feed
+      // names every row "Ball Running", so a name lookup hits the wrong
+      // row (slice-1 bug: tapped 177, slip found 152). The index is the
+      // row's position in the snapshot's `data.fancy` array.
+      const rows = scrapedFancyRows(sData)
+      const row =
+        slip.rowIndex !== undefined ? rows[slip.rowIndex] : undefined
       if (!row) {
         setSlipError('This fancy market is no longer live — betting paused')
         return
@@ -203,6 +232,14 @@ export function Market() {
       }
       if (row.suspended) {
         setSlipError('Suspended — betting paused for this market')
+        return
+      }
+      // The live price for THIS row must still match the slipped odds;
+      // the backend is the authority and rejects a mismatch, but catching
+      // it here keeps the slip honest when the row moved.
+      const livePrice = slip.side === 'yes' ? row.yes?.price : row.no?.price
+      if (livePrice !== undefined && livePrice !== null && livePrice !== slip.odds) {
+        setSlipError(`Price changed to ${livePrice} — confirm the new price first`)
         return
       }
     } else {
@@ -285,16 +322,14 @@ export function Market() {
     ? Math.floor(appliedAgeRef.current + (now - appliedAtRef.current) / 1000)
     : null
 
-  const matchWinner =
-    event.markets?.find((m) => m.kind === 'matchWinner' || m.name === 'Match Winner') ?? null
-  const selectionNames: string[] =
-    matchWinner?.selections?.map((s) => s.name) ?? [event.home, event.away]
-
   // Live price for the open slip's selection/side (price-change re-confirm).
+  // Fancy rows resolve by ROW INDEX — never by name (every live fancy row
+  // is named "Ball Running"; a name lookup returns the first row's price).
   let currentOdds: number | null = null
   if (slip && sData) {
     if (slip.marketName === 'Fancy') {
-      const row = scrapedFancyRows(sData).find((r) => r.name === slip.selection)
+      const rows = scrapedFancyRows(sData)
+      const row = slip.rowIndex !== undefined ? rows[slip.rowIndex] : undefined
       currentOdds = slip.side === 'yes' ? (row?.yes?.price ?? null) : (row?.no?.price ?? null)
     } else {
       const sel = scrapedMatchOdds(sData)?.selections.find((s) => s.team === slip.selection)
@@ -302,8 +337,17 @@ export function Market() {
         slip.side === 'back' ? (sel?.back?.price ?? null) : (sel?.lay?.price ?? null)
     }
   }
+  // Existing position for the slip preview (§7.2 line 3). Fancy slips look
+  // up the ROW's Yes/No outcome; Match Winner looks up the team.
   const existingIfWins = slip
-    ? findIfWins(positions, eventId ?? '', slip.marketName, slip.selection)
+    ? slip.marketName === 'Fancy'
+      ? findFancyIfWins(
+          positions,
+          eventId ?? '',
+          slip.selection,
+          slip.side === 'yes' ? 'Yes' : 'No',
+        )
+      : findIfWins(positions, eventId ?? '', slip.marketName, slip.selection)
     : null
 
   return (
@@ -331,22 +375,28 @@ export function Market() {
         </div>
       )}
 
-      <ScrapedMarketView
-        data={sData ?? lastSnap?.data ?? null}
-        home={event.home}
-        away={event.away}
-        league={event.league}
-        venue={event.venue}
-        matchFormat={event.matchFormat}
-        statusText={event.statusText}
-        selectionNames={selectionNames}
-        marketOpen={event.status !== 'finished'}
-        maintenanceMode={maintenanceMode}
-        stale={!liveRatesAvailable}
-        eventId={event.id}
-        positions={user ? positions : null}
-        onOpenSlip={openSlip}
-      />
+      {/* Bug 1 (owner's screenshot: an all-dash table): when no FRESH
+          scraped snapshot exists, the market tables are NOT rendered at
+          all — real prices or nothing. An empty dash table is never
+          shown, and model odds from the event payload are never displayed
+          (B-2 cleanup pending). The banner above is the only rates UI. */}
+      {liveRatesAvailable && (
+        <ScrapedMarketView
+          data={sData}
+          home={event.home}
+          away={event.away}
+          league={event.league}
+          venue={event.venue}
+          matchFormat={event.matchFormat}
+          statusText={event.statusText}
+          marketOpen={event.status !== 'finished'}
+          maintenanceMode={maintenanceMode}
+          stale={false}
+          eventId={event.id}
+          positions={user ? positions : null}
+          onOpenSlip={openSlip}
+        />
+      )}
 
       <BetSlipSheet
         slip={slip}

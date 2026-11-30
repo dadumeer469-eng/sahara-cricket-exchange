@@ -28,6 +28,15 @@ export interface SlipState {
   selection: string
   side: 'back' | 'lay' | 'no' | 'yes'
   odds: number
+  /**
+   * Fancy only: the row's index in the snapshot's `data.fancy` array.
+   * The live price is resolved by this index, never by `selection` (the
+   * live feed names every fancy row "Ball Running"). The offer payload
+   * still sends `selection` — the backend validates by name.
+   */
+  rowIndex?: number
+  /** Header label; for overlay-named fancy rows this is "Fancy N". */
+  displayName?: string
 }
 
 interface BetSlipSheetProps {
@@ -134,9 +143,12 @@ export function BetSlipSheet({
           <>
             <span className={`slip-side ${slip.side}`}>{sideLabel(slip.side)}</span>
             <SheetHeader className="gap-1 p-0">
-              <SheetTitle className="text-[17px] font-extrabold">{slip.selection}</SheetTitle>
+              <SheetTitle className="text-[17px] font-extrabold">{slip.displayName ?? slip.selection}</SheetTitle>
               <SheetDescription className="slip-sub">
-                {slip.marketName} · {eventLabel} · Odds {slip.odds}
+                {slip.marketName}
+                {isFancy && slip.rowIndex !== undefined ? ` · Row ${slip.rowIndex + 1}` : ''}
+                {' · '}
+                {eventLabel} · Odds {slip.odds}
               </SheetDescription>
             </SheetHeader>
 

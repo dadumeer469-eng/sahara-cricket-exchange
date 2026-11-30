@@ -215,6 +215,11 @@ export function scrapedBookmaker(data: ScrapedData | null | undefined): ScrapedO
 export type FancyCat = 'Popular' | 'Match' | 'Innings' | 'Over' | 'Batsman'
 
 export interface FancyDisplayRow {
+  /** Position of this row in the snapshot's `data.fancy` array (scraper
+   * order). The slip identity is (rowIndex, side) — NEVER the row name
+   * alone: the live scraper names every NZ vs India fancy row literally
+   * "Ball Running", so a name lookup resolves to the wrong row. */
+  index: number
   name: string
   line?: number
   no: { price: number; amount: string | null } | null
@@ -254,9 +259,11 @@ export function scrapedFancyRows(data: ScrapedData | null | undefined): FancyDis
   const rows = data?.fancy
   if (!Array.isArray(rows)) return []
   const out: FancyDisplayRow[] = []
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
     if (!row || typeof row !== 'object' || typeof row.name !== 'string') continue
     out.push({
+      index: i,
       name: row.name,
       no: scrapedSideToDisplay(row.no),
       yes: scrapedSideToDisplay(row.yes),
@@ -268,6 +275,29 @@ export function scrapedFancyRows(data: ScrapedData | null | undefined): FancyDis
     })
   }
   return out
+}
+
+/**
+ * True when a fancy row's scraped "name" is not a market name at all but
+ * the reference site's "Ball Running" overlay text, mis-parsed as the row
+ * name by the scraper (live NZ vs India snapshot: all 9 rows are named
+ * exactly this, while carrying distinct live No/Yes prices). Such a name
+ * must never be presented as the market's name.
+ */
+export function isOverlayRowName(name: string): boolean {
+  return (name || '').trim().toLowerCase() === 'ball running'
+}
+
+/**
+ * Honest display label for a fancy row. Rows with a real scraped name show
+ * it verbatim; rows whose name is the "Ball Running" overlay token show
+ * their feed position ("Fancy 1", "Fancy 2", …) — a positional label, never
+ * a guessed market name. The raw name is still what the offer payload sends
+ * (the backend validates by name), so display label and payload selection
+ * are deliberately different for these rows.
+ */
+export function fancyDisplayName(row: FancyDisplayRow): string {
+  return isOverlayRowName(row.name) ? `Fancy ${row.index + 1}` : row.name
 }
 
 export type FancyFilterTab = 'All' | 'Fancy' | 'Ball by Ball' | 'Khadda' | 'Lottery' | 'Odd-Even'

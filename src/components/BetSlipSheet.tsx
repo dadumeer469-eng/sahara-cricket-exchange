@@ -283,11 +283,11 @@ export function BetSlipSheet({
                     {placing
                       ? 'Placing…'
                       : !bettingAvailable
-                        ? 'Betting not available for this match'
+                        ? 'Betting not available'
                         : !liveRatesAvailable
-                          ? 'Live rates unavailable — betting paused'
+                          ? 'Betting paused'
                           : priceChanged
-                            ? 'Price changed — confirm new price'
+                            ? 'Confirm new price'
                             : user
                               ? `Place ${sideLabel(slip.side)} offer`
                               : 'Log in to place'}

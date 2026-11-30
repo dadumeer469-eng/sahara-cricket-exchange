@@ -1,0 +1,47 @@
+import { Link } from 'react-router-dom'
+import { formatScore, formatStartTime } from '../api'
+import type { CricketEvent } from '../api'
+
+interface MatchRowProps {
+  event: CricketEvent
+  pinned?: boolean
+  onTogglePin?: (id: string) => void
+}
+
+export function MatchRow({ event, pinned, onTogglePin }: MatchRowProps) {
+  const isLive = event.live || event.status === 'live'
+  const score = formatScore(event.score)
+  return (
+    <div className="match-row">
+      <span className={`dot${isLive ? ' live' : ''}`} aria-label={isLive ? 'Live' : 'Not live'} />
+      <div className="match-main">
+        <div className="match-teams">
+          <Link to={`/sports/market/${encodeURIComponent(event.id)}`}>
+            {event.home} vs {event.away}
+          </Link>
+        </div>
+        <div className="match-meta">
+          {event.league ? `${event.league} · ` : ''}
+          {event.matchFormat ? `${event.matchFormat} · ` : ''}
+          {score ? <span className="match-score">{score}</span> : event.statusText || event.status}
+          {event.venue ? ` · ${event.venue}` : ''}
+        </div>
+      </div>
+      <div className="match-time">{isLive ? 'LIVE' : formatStartTime(event.startTime)}</div>
+      {onTogglePin && (
+        <button
+          type="button"
+          className={`pin-btn${pinned ? ' pinned' : ''}`}
+          onClick={() => onTogglePin(event.id)}
+          aria-label={pinned ? 'Unpin match' : 'Pin match'}
+          title={pinned ? 'Unpin' : 'Pin'}
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" fill={pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 17v5" />
+            <path d="M9 3h6l1 7 3 3H5l3-3 1-7z" />
+          </svg>
+        </button>
+      )}
+    </div>
+  )
+}

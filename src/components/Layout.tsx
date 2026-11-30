@@ -1,0 +1,200 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import { NavLink, useNavigate } from 'react-router-dom'
+import { fetchMyOffers, fetchWallet } from '../api'
+import { useAuth } from '../auth'
+
+export function triggerRefresh() {
+  window.dispatchEvent(new Event('sahara:refresh'))
+}
+
+/** Re-run `fn` every `ms` and whenever the top-bar refresh button is tapped. */
+export function useAutoRefresh(fn: () => void, ms = 30000) {
+  useEffect(() => {
+    fn()
+    const id = window.setInterval(fn, ms)
+    const onRefresh = () => fn()
+    window.addEventListener('sahara:refresh', onRefresh)
+    return () => {
+      window.clearInterval(id)
+      window.removeEventListener('sahara:refresh', onRefresh)
+    }
+    // fn is intentionally a stable useCallback in callers; re-subscribe only on ms change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ms])
+}
+
+function TopBar() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const [balance, setBalance] = useState<number | null>(null)
+  const [exposure, setExposure] = useState<number>(0)
+
+  const load = useCallback(async () => {
+    if (!user) {
+      setBalance(null)
+      setExposure(0)
+      return
+    }
+    try {
+      const w = await fetchWallet()
+      setBalance(w.balance)
+    } catch {
+      setBalance(user.balance)
+    }
+    try {
+      const offers = await fetchMyOffers()
+      const open = offers.filter((o) => o.status !== 'cancelled' && o.status !== 'settled')
+      setExposure(open.reduce((sum, o) => sum + (o.stake || 0), 0))
+    } catch {
+      setExposure(0)
+    }
+  }, [user])
+
+  useEffect(() => {
+    load()
+    const onRefresh = () => load()
+    window.addEventListener('sahara:refresh', onRefresh)
+    return () => window.removeEventListener('sahara:refresh', onRefresh)
+  }, [load])
+
+  return (
+    <header className="topbar">
+      <button className="topbar-bets" onClick={() => navigate('/multi')} type="button">
+        <span className="coin" aria-hidden="true">$</span> Bets
+      </button>
+      <div className="topbar-right">
+        <div className="topbar-balance">
+          <span className="topbar-label">Main</span>
+          <strong>{balance === null ? '—' : balance.toLocaleString('en-US')}</strong>
+          <span className="topbar-unit">credits (demo)</span>
+        </div>
+        <div className="topbar-exposure">
+          <span className="topbar-label">Exposure</span>
+          <strong>{exposure.toFixed(2)}</strong>
+        </div>
+        <button className="icon-btn" onClick={triggerRefresh} type="button" aria-label="Refresh" title="Refresh">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <path d="M21 3v6h-6" />
+          </svg>
+        </button>
+        <button className="icon-btn" onClick={() => navigate('/account')} type="button" aria-label="Settings" title="Account settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+  )
+}
+
+const NAV_ITEMS = [
+  {
+    to: '/games',
+    label: 'Games',
+    icon: (
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </svg>
+    ),
+  },
+  {
+    to: '/',
+    label: 'Home',
+    icon: (
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 10.5 12 3l9 7.5" />
+        <path d="M5 9.5V21h14V9.5" />
+      </svg>
+    ),
+  },
+  {
+    to: '/in-play',
+    label: 'In-Play',
+    icon: (
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </svg>
+    ),
+  },
+  {
+    to: '/sports',
+    label: 'Sports',
+    icon: (
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18M3.5 9h17M3.5 15h17" />
+      </svg>
+    ),
+  },
+  {
+    to: '/multi',
+    label: 'Multi',
+    icon: (
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="m12 3 9 5-9 5-9-5 9-5z" />
+        <path d="m3 13 9 5 9-5" />
+      </svg>
+    ),
+  },
+  {
+    to: '/account',
+    label: 'Account',
+    icon: (
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5" />
+      </svg>
+    ),
+  },
+]
+
+function BottomNav() {
+  return (
+    <nav className="bottomnav" aria-label="Main navigation">
+      {NAV_ITEMS.map((item) => (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.to === '/'}
+          className={({ isActive }) => `bottomnav-item${isActive ? ' active' : ''}`}
+        >
+          {item.icon}
+          <span>{item.label}</span>
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
+export function Layout({ children }: { children: ReactNode }) {
+  return (
+    <div className="app-shell">
+      <TopBar />
+      <main className="page">{children}</main>
+      <BottomNav />
+    </div>
+  )
+}
+
+export function DemoBanner() {
+  return (
+    <div className="demo-banner">
+      Learning demo — all balances are <strong>virtual credits (demo)</strong>. No real money, no real betting.
+    </div>
+  )
+}
+
+export function ErrorBox({ message }: { message: string }) {
+  return <div className="error-box" role="alert">{message}</div>
+}
+
+export function Loading({ label = 'Loading…' }: { label?: string }) {
+  return <div className="loading">{label}</div>
+}

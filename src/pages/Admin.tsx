@@ -39,13 +39,18 @@ import {
   fetchSettlements,
   fetchTopupRequests,
   generateSettlement,
+  getVerifyHealth,
+  getVerifyLogs,
+  getVerifyScraper,
   grantPromotion,
   manualSettleBet,
   rejectTopupRequest,
   resumeMarket,
+  resumeVerification,
   setUserBlocked,
   settleEvent,
   suspendMarket,
+  suspendVerification,
   updateAdminSetting,
   updateAgentLimits,
   updatePromotion,
@@ -78,6 +83,11 @@ import type {
   TreeNode,
   UnifiedBetRow,
   User,
+  VerifyHealth,
+  VerifyLogEntry,
+  VerifyLogResult,
+  VerifyLogsParams,
+  VerifyScraperStatus,
   WalletTx,
 } from '../api'
 import { useAuth } from '../auth'
@@ -106,6 +116,7 @@ type SectionId =
   | 'match-reports'
   | 'markets'
   | 'risk'
+  | 'monitoring'
   | 'payments'
   | 'promotions'
   | 'reports'
@@ -125,6 +136,7 @@ const MASTER_SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'match-reports', label: 'Match Reports' },
   { id: 'markets', label: 'Markets & Events' },
   { id: 'risk', label: 'Risk & Exposure' },
+  { id: 'monitoring', label: 'Puppeteer Monitoring' },
   { id: 'payments', label: 'Payments' },
   { id: 'promotions', label: 'Promotions' },
   { id: 'reports', label: 'Reports' },
@@ -1142,6 +1154,114 @@ export function Admin() {
   const [agentReports, setAgentReports] = useState<AgentPnl[]>([])
   const [tree, setTree] = useState<TreeNode[]>([])
 
+  // Puppeteer Monitoring (master only — CBVS Slice 3). LAZY: fetched only
+  // when the tab is opened, never in load(), and re-polled every 30s while
+  // the tab stays open. 401/403 surface as an honest error, never fake data.
+  const [verifyHealth, setVerifyHealth] = useState<VerifyHealth | null>(null)
+  const [verifyScraper, setVerifyScraper] = useState<VerifyScraperStatus | null>(null)
+  const [verifyLogs, setVerifyLogs] = useState<VerifyLogEntry[]>([])
+  const [verifyLogsTotal, setVerifyLogsTotal] = useState(0)
+  const [verifyLoading, setVerifyLoading] = useState(false)
+  const [verifyError, setVerifyError] = useState<string | null>(null)
+  const [verifyBusy, setVerifyBusy] = useState(false)
+  const [logResult, setLogResult] = useState<'all' | VerifyLogResult>('all')
+  const [logReason, setLogReason] = useState('')
+  const [logEventId, setLogEventId] = useState('')
+  const [logUserId, setLogUserId] = useState('')
+  const [logOffset, setLogOffset] = useState(0)
+  const verifyReqRef = useRef(0)
+  const logOffsetRef = useRef(0)
+  const VERIFY_LOG_LIMIT = 50
+
+  const buildLogParams = useCallback(
+    (offset: number): VerifyLogsParams => ({
+      limit: VERIFY_LOG_LIMIT,
+      offset,
+      ...(logResult !== 'all' ? { result: logResult } : {}),
+      ...(logReason.trim() ? { reason: logReason.trim() } : {}),
+      ...(logEventId.trim() ? { eventId: logEventId.trim() } : {}),
+      ...(logUserId.trim() ? { userId: logUserId.trim() } : {}),
+    }),
+    [logResult, logReason, logEventId, logUserId],
+  )
+
+  const loadMonitoring = useCallback(
+    async (logParams: VerifyLogsParams) => {
+      const req = ++verifyReqRef.current
+      setVerifyLoading(true)
+      try {
+        const [h, s, l] = await Promise.all([
+          getVerifyHealth(),
+          getVerifyScraper(),
+          getVerifyLogs(logParams),
+        ])
+        if (verifyReqRef.current !== req) return
+        setVerifyHealth(h)
+        setVerifyScraper(s)
+        setVerifyLogs(l.logs)
+        setVerifyLogsTotal(l.total)
+        setVerifyError(null)
+      } catch (e) {
+        if (verifyReqRef.current !== req) return
+        setVerifyError(e instanceof ApiError ? e.message : 'Could not load monitoring data.')
+      } finally {
+        if (verifyReqRef.current === req) setVerifyLoading(false)
+      }
+    },
+    [],
+  )
+
+  // Poll every 30s while the tab is open; leaving the tab (or unmount)
+  // clears the interval. The first fetch happens in the nav click handler
+  // below (an event, not this effect) so no setState runs inside an effect.
+  // Agents never reach this (section is master-only), so no fetch fires
+  // for them.
+  useEffect(() => {
+    if (section !== 'monitoring' || user?.role !== 'admin') return
+    const id = window.setInterval(() => loadMonitoring(buildLogParams(logOffsetRef.current)), 30000)
+    return () => window.clearInterval(id)
+  }, [section, user?.role, loadMonitoring, buildLogParams])
+
+  const toggleVerifyPaused = async () => {
+    if (!verifyHealth || verifyBusy) return
+    if (!verifyHealth.paused) {
+      if (
+        !window.confirm(
+          'Suspend bet verification? While paused, new bets will be rejected until you resume verification.',
+        )
+      ) {
+        return
+      }
+    }
+    setVerifyBusy(true)
+    setVerifyError(null)
+    try {
+      const res = verifyHealth.paused ? await resumeVerification() : await suspendVerification()
+      setVerifyHealth({ ...verifyHealth, paused: res.verifyPaused })
+      await loadMonitoring(buildLogParams(logOffsetRef.current))
+    } catch (e) {
+      setVerifyError(e instanceof ApiError ? e.message : 'Could not change verification state.')
+    } finally {
+      setVerifyBusy(false)
+    }
+  }
+
+  const searchVerifyLogs = async () => {
+    setLogOffset(0)
+    logOffsetRef.current = 0
+    await loadMonitoring(buildLogParams(0))
+  }
+
+  const pageVerifyLogs = async (next: boolean) => {
+    const nextOffset = next
+      ? logOffset + VERIFY_LOG_LIMIT
+      : Math.max(0, logOffset - VERIFY_LOG_LIMIT)
+    if (nextOffset === logOffset) return
+    setLogOffset(nextOffset)
+    logOffsetRef.current = nextOffset
+    await loadMonitoring(buildLogParams(nextOffset))
+  }
+
   // Match reports (master only — they carry admin profit/loss per match).
   const [matchReports, setMatchReports] = useState<AdminMatchSummary[] | null>(null)
   const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null)
@@ -1712,6 +1832,20 @@ export function Admin() {
 
   const voidTarget = voidBetId ? bets.find((b) => b.id === voidBetId) ?? null : null
 
+  // Puppeteer Monitoring — derived alerts, straight from the live backend
+  // data only; nothing here is invented.
+  const verifyTotalRequests =
+    (verifyHealth?.totals.verified ?? 0) + (verifyHealth?.totals.rejected ?? 0)
+  const rateUnavailableCount = verifyHealth?.totals.byReason['RATE_UNAVAILABLE'] ?? 0
+  const rateMismatchCount = verifyHealth?.totals.byReason['RATE_MISMATCH'] ?? 0
+  const staleScraperMatches = verifyScraper?.matches.filter((m) => !m.fresh) ?? []
+  const lastRejection = verifyHealth?.recentRejections?.[0]
+  const hasVerifyAlerts =
+    rateUnavailableCount > 0 ||
+    rateMismatchCount > 0 ||
+    (verifyScraper?.freshCount ?? 0) === 0 ||
+    staleScraperMatches.length > 0
+
   return (
     <div className="admin-shell">
       <NoticeBanner />
@@ -1733,7 +1867,16 @@ export function Admin() {
                 key={s.id}
                 type="button"
                 className={`admin-nav-btn${section === s.id ? ' active' : ''}`}
-                onClick={() => setSection(s.id)}
+                onClick={() => {
+                  // Re-opening Monitoring always starts at the first log page
+                  // and fetches immediately (lazy — never in the eager load()).
+                  if (s.id === 'monitoring') {
+                    setLogOffset(0)
+                    logOffsetRef.current = 0
+                    loadMonitoring(buildLogParams(0))
+                  }
+                  setSection(s.id)
+                }}
                 aria-current={section === s.id ? 'page' : undefined}
               >
                 {s.label}
@@ -2804,6 +2947,310 @@ export function Admin() {
                     )}
                   </>
                 )}
+              </div>
+            )}
+
+            {/* ---------------- Puppeteer Monitoring (master only) ---------------- */}
+            {section === 'monitoring' && isMaster && (
+              <div>
+                <h2 className="section-title" style={{ marginTop: 0 }}>Puppeteer Monitoring</h2>
+                {verifyError && <ErrorBox message={verifyError} />}
+                {verifyLoading && !verifyHealth && <Loading />}
+                {!verifyLoading && !verifyHealth && !verifyError && (
+                  <div className="admin-note">Monitoring data not loaded yet.</div>
+                )}
+                {verifyHealth && (
+                  <>
+                    <div
+                      className="admin-note"
+                      style={
+                        verifyHealth.paused
+                          ? { borderColor: '#f87171', background: '#3b1520', color: '#fecaca' }
+                          : undefined
+                      }
+                    >
+                      {verifyHealth.paused ? (
+                        <>
+                          <strong>Verification is PAUSED</strong> — new bets are being rejected
+                          until verification is resumed.
+                        </>
+                      ) : (
+                        <>
+                          Verification is <strong>running</strong> — bets are checked against
+                          the live scraper feed.
+                        </>
+                      )}
+                    </div>
+                    <div className="admin-row-actions" style={{ marginBottom: 12 }}>
+                      <Button type="button" onClick={toggleVerifyPaused} disabled={verifyBusy}>
+                        {verifyBusy
+                          ? 'Working…'
+                          : verifyHealth.paused
+                            ? 'Resume verification'
+                            : 'Suspend verification'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => loadMonitoring(buildLogParams(logOffsetRef.current))}
+                        disabled={verifyLoading}
+                      >
+                        Refresh now
+                      </Button>
+                      <span className="muted small">Auto-refreshes every 30s while this tab is open.</span>
+                    </div>
+                    <div className="stat-grid">
+                      <div className="stat-card">
+                        <div className="k">Verified</div>
+                        <div className="v">{fmt(verifyHealth.totals.verified)}</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="k">Rejected</div>
+                        <div className="v">{fmt(verifyHealth.totals.rejected)}</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="k">Total requests</div>
+                        <div className="v">{fmt(verifyTotalRequests)}</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="k">Latency p50 / p95</div>
+                        <div className="v">
+                          {verifyHealth.latencyMs.p50 === null ? '—' : `${verifyHealth.latencyMs.p50} ms`}
+                          {' / '}
+                          {verifyHealth.latencyMs.p95 === null ? '—' : `${verifyHealth.latencyMs.p95} ms`}
+                        </div>
+                        <div className="muted small">{fmt(verifyHealth.latencyMs.samples)} samples</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="k">Last successful verification</div>
+                        <div className="v" style={{ fontSize: 15 }}>{fmtDate(verifyHealth.lastVerificationAt)}</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="k">Last rejection</div>
+                        <div className="v" style={{ fontSize: 15 }}>{fmtDate(verifyHealth.lastRejectionAt)}</div>
+                        <div className="muted small">
+                          {lastRejection?.reason_code ?? 'No rejection recorded'}
+                        </div>
+                      </div>
+                    </div>
+                    {Object.keys(verifyHealth.totals.byReason).length > 0 && (
+                      <>
+                        <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Rejections by reason</h3>
+                        <div className="table-wrap card">
+                          <table className="data-table">
+                            <thead>
+                              <tr>
+                                <th>Reason code</th>
+                                <th>Count</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {Object.entries(verifyHealth.totals.byReason).map(([code, count]) => (
+                                <tr key={code}>
+                                  <td>{code}</td>
+                                  <td>{fmt(count)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+
+                <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Scraper feed</h3>
+                {!verifyScraper ? (
+                  <div className="admin-note">Scraper status not loaded yet.</div>
+                ) : (
+                  <>
+                    <div className="admin-note">
+                      Scraper key configured: {verifyScraper.scraperKeyConfigured ? 'Yes' : 'No'}
+                      {' · '}Real mode: {verifyScraper.realMode ? 'Yes' : 'No'}
+                      {' · '}Matches: {verifyScraper.total} ({verifyScraper.freshCount} fresh)
+                      {' · '}Phantom rows dropped: {fmt(verifyScraper.phantomRowsDroppedTotal)}
+                    </div>
+                    {verifyScraper.matches.length === 0 ? (
+                      <div className="card muted">No scraper snapshots yet — the scraper has not pushed any match.</div>
+                    ) : (
+                      <div className="table-wrap card">
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Match</th>
+                              <th>Fresh</th>
+                              <th>Age</th>
+                              <th>Last push</th>
+                              <th>Parser</th>
+                              <th>Seq</th>
+                              <th>Seq gap</th>
+                              <th>F / B / P</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {verifyScraper.matches.map((m) => (
+                              <tr key={m.matchKey}>
+                                <td>
+                                  <strong>{m.home} vs {m.away}</strong>
+                                  <br />
+                                  <span className="muted small">{m.matchKey}</span>
+                                </td>
+                                <td>{m.fresh ? 'Fresh' : 'Stale'}</td>
+                                <td>{m.ageSec}s</td>
+                                <td>{fmtDate(m.receivedAt)}</td>
+                                <td>{m.parserVersion}</td>
+                                <td>{m.seq}</td>
+                                <td>
+                                  {m.seqGap}
+                                  {m.seqGapNote ? ` — ${m.seqGapNote}` : ''}
+                                </td>
+                                <td>
+                                  {m.marketFlags
+                                    ? `${m.marketFlags.fancy ? 'F' : '–'}${m.marketFlags.bookmaker ? 'B' : '–'}${m.marketFlags.premium ? 'P' : '–'}${m.fbpQualified ? ' · Qualified' : ' · Not qualified'}`
+                                    : 'Not observed'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {verifyHealth && verifyScraper && (
+                  <>
+                    <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Alerts</h3>
+                    {!hasVerifyAlerts ? (
+                      <div className="card muted">No alerts — the verification feed is fresh and no rejections are recorded.</div>
+                    ) : (
+                      <>
+                        {rateUnavailableCount > 0 && (
+                          <div className="admin-note">
+                            Market unavailable: {rateUnavailableCount} verification(s) rejected
+                            with RATE_UNAVAILABLE — the scraper had no live rate for the market.
+                          </div>
+                        )}
+                        {rateMismatchCount > 0 && (
+                          <div className="admin-note">
+                            Rate mismatch: {rateMismatchCount} verification(s) rejected with
+                            RATE_MISMATCH — the offered rate did not match the live rate.
+                          </div>
+                        )}
+                        {verifyScraper.freshCount === 0 && (
+                          <div className="admin-note">
+                            Feed stale: no fresh snapshots — scraper feed paused or scraper not running.
+                          </div>
+                        )}
+                        {staleScraperMatches.map((m) => (
+                          <div key={m.matchKey} className="admin-note">
+                            Feed stale: {m.home} vs {m.away} — last snapshot {m.ageSec}s ago.
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </>
+                )}
+
+                <h3 style={{ margin: '14px 0 8px', fontSize: 15 }}>Verification logs</h3>
+                <div className="admin-row-actions" style={{ marginBottom: 8 }}>
+                  <select
+                    value={logResult}
+                    onChange={(e) => setLogResult(e.target.value as 'all' | VerifyLogResult)}
+                    aria-label="Filter logs by result"
+                    style={{
+                      background: 'var(--navy-800)',
+                      border: '1px solid var(--line)',
+                      color: 'var(--text)',
+                      borderRadius: 6,
+                      padding: '12px 8px',
+                      minHeight: 44,
+                    }}
+                  >
+                    <option value="all">All results</option>
+                    <option value="VERIFIED">VERIFIED</option>
+                    <option value="REJECTED">REJECTED</option>
+                    <option value="PENDING">PENDING</option>
+                  </select>
+                  <Input
+                    placeholder="Reason code (e.g. RATE_MISMATCH)"
+                    value={logReason}
+                    onChange={(e) => setLogReason(e.target.value)}
+                  />
+                  <Input
+                    placeholder="Event ID"
+                    value={logEventId}
+                    onChange={(e) => setLogEventId(e.target.value)}
+                  />
+                  <Input
+                    placeholder="User ID"
+                    value={logUserId}
+                    onChange={(e) => setLogUserId(e.target.value)}
+                  />
+                  <Button type="button" onClick={searchVerifyLogs} disabled={verifyLoading}>
+                    Search
+                  </Button>
+                </div>
+                {verifyLogs.length === 0 ? (
+                  <div className="card muted">No verification logs match these filters.</div>
+                ) : (
+                  <div className="table-wrap card">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Time</th>
+                          <th>Result</th>
+                          <th>Reason</th>
+                          <th>Event / Market</th>
+                          <th>Selection</th>
+                          <th>Side</th>
+                          <th>Odds</th>
+                          <th>Latency</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {verifyLogs.map((l) => (
+                          <tr key={l.id}>
+                            <td>{fmtDate(l.created_at)}</td>
+                            <td>{l.result}</td>
+                            <td>{l.reason_code ?? '—'}</td>
+                            <td>
+                              <strong>{l.event_id}</strong>
+                              <br />
+                              <span className="muted small">{l.market}</span>
+                            </td>
+                            <td>{l.selection}</td>
+                            <td>{l.side}</td>
+                            <td>{l.odds}</td>
+                            <td>{l.latency_ms === null ? '—' : `${l.latency_ms} ms`}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="admin-row-actions" style={{ marginTop: 8 }}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => pageVerifyLogs(false)}
+                    disabled={verifyLoading || logOffset === 0}
+                  >
+                    ← Prev
+                  </Button>
+                  <span className="muted small">
+                    Showing {verifyLogs.length} of {fmt(verifyLogsTotal)} · page{' '}
+                    {Math.floor(logOffset / VERIFY_LOG_LIMIT) + 1}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => pageVerifyLogs(true)}
+                    disabled={verifyLoading || logOffset + VERIFY_LOG_LIMIT >= verifyLogsTotal}
+                  >
+                    Next →
+                  </Button>
+                </div>
               </div>
             )}
 

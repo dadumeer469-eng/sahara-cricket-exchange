@@ -2,8 +2,9 @@
 // Base URL comes from REACT_APP_HOST_API (spec) or VITE_API_BASE.
 // Amounts on this site are credits.
 export const API_BASE: string =
-  (import.meta.env.REACT_APP_HOST_API as string | undefined) ||
-  (import.meta.env.VITE_API_BASE as string | undefined) ||
+  (typeof import.meta.env !== 'undefined' &&
+    ((import.meta.env.REACT_APP_HOST_API as string | undefined) ||
+      (import.meta.env.VITE_API_BASE as string | undefined))) ||
   'https://sahara-learning-demo-production.up.railway.app'
 
 export class ApiError extends Error {
@@ -1154,6 +1155,134 @@ export async function downloadSettlementCsv(agentId: string, period?: string): P
 
 export async function fetchRisk(): Promise<RiskData> {
   return request<RiskData>('/admin/risk')
+}
+
+// ---------- Admin verification + Puppeteer monitoring (CBVS Slice 3) ----------
+// Master-only endpoints (GET /admin/verify/*, POST /admin/verify/suspend|resume).
+// Agents get 403, unauthenticated callers 401 — request() surfaces those as
+// ApiError, and the Monitoring tab shows the error honestly, never fake data.
+
+/** One entry of GET /admin/verify/health `totals.byReason` — reason code -> count. */
+export interface VerifyHealth {
+  ok: boolean
+  paused: boolean
+  service: string
+  uptimeSec: number
+  lastVerificationAt: string | null
+  lastRejectionAt: string | null
+  totals: {
+    verified: number
+    rejected: number
+    byReason: Record<string, number>
+  }
+  latencyMs: {
+    p50: number | null
+    p95: number | null
+    samples: number
+  }
+  recentRejections: Array<{
+    at: string
+    reason_code?: string
+    event_id?: string
+    user_id?: string
+    [key: string]: unknown
+  }>
+}
+
+export type VerifyLogResult = 'VERIFIED' | 'REJECTED' | 'PENDING'
+
+/** One row of GET /admin/verify/logs. */
+export interface VerifyLogEntry {
+  id: string
+  idempotency_key: string
+  user_id: string
+  event_id: string
+  market: string
+  selection: string
+  side: string
+  odds: number
+  snapshot_match_key: string
+  snapshot_received_at: string
+  result: VerifyLogResult
+  reason_code: string | null
+  latency_ms: number | null
+  created_at: string
+}
+
+export interface VerifyLogsResponse {
+  ok: boolean
+  total: number
+  limit: number
+  offset: number
+  logs: VerifyLogEntry[]
+}
+
+export interface VerifyLogsParams {
+  limit?: number
+  offset?: number
+  result?: VerifyLogResult
+  reason?: string
+  eventId?: string
+  userId?: string
+}
+
+/** One scraper snapshot row from GET /admin/verify/scraper `matches`. */
+export interface VerifyScraperMatch {
+  matchKey: string
+  home: string
+  away: string
+  receivedAt: string
+  ageSec: number
+  fresh: boolean
+  parserVersion: string
+  version: string
+  seq: number
+  lastSeq: number
+  prevSeq: number
+  seqGap: number
+  seqGapNote: string | null
+  marketFlags: MarketFlags | null
+  fbpQualified: boolean
+  source: string
+  fancyRows: number
+}
+
+export interface VerifyScraperStatus {
+  ok: boolean
+  scraperKeyConfigured: boolean
+  realMode: boolean
+  matches: VerifyScraperMatch[]
+  total: number
+  freshCount: number
+  phantomRowsDroppedTotal: number
+}
+
+export async function getVerifyHealth(): Promise<VerifyHealth> {
+  return request<VerifyHealth>('/admin/verify/health')
+}
+
+export async function getVerifyLogs(params: VerifyLogsParams = {}): Promise<VerifyLogsResponse> {
+  const q = new URLSearchParams()
+  if (params.limit !== undefined) q.set('limit', String(params.limit))
+  if (params.offset !== undefined) q.set('offset', String(params.offset))
+  if (params.result) q.set('result', params.result)
+  if (params.reason) q.set('reason', params.reason)
+  if (params.eventId) q.set('eventId', params.eventId)
+  if (params.userId) q.set('userId', params.userId)
+  const qs = q.toString()
+  return request<VerifyLogsResponse>(`/admin/verify/logs${qs ? `?${qs}` : ''}`)
+}
+
+export async function getVerifyScraper(): Promise<VerifyScraperStatus> {
+  return request<VerifyScraperStatus>('/admin/verify/scraper')
+}
+
+export async function suspendVerification(): Promise<{ ok: boolean; verifyPaused: boolean }> {
+  return request<{ ok: boolean; verifyPaused: boolean }>('/admin/verify/suspend', { method: 'POST' })
+}
+
+export async function resumeVerification(): Promise<{ ok: boolean; verifyPaused: boolean }> {
+  return request<{ ok: boolean; verifyPaused: boolean }>('/admin/verify/resume', { method: 'POST' })
 }
 
 export async function fetchDashboard(): Promise<DashboardData> {

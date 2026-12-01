@@ -70,13 +70,13 @@ export function Market() {
   const maintenanceMode = siteSettings?.maintenanceMode === true
 
   // Live push (WebSocket): snapshots arrive in ~1s instead of waiting
-  // for the 30s poll. The poll below stays as the fallback.
+  // for the 5s poll. The poll below stays as the fallback.
   const { status: liveStatus, snapshots: liveSnapshots, scores: liveScores } = useLiveRates()
   // Newest receivedAt applied from either source, so a re-delivered
   // snapshot never overwrites a newer one.
   const lastWsReceivedAt = useRef<string>('')
   // Last WS score update for this event (a new ball/run/wicket the Crex
-  // poll just saw) + when it was applied, client clock. A 30s-poll fetch
+  // poll just saw) + when it was applied, client clock. A 5s-poll fetch
   // that STARTED before the WS update may resolve after it — merging the
   // stored update on top keeps the newer score; a fetch that started
   // after the update already carries it, so no merge is needed.
@@ -221,7 +221,7 @@ export function Market() {
   // as they arrive — a status flip or new batsmen/bowler names from the
   // Crex poll. Score fields are NOT applied (see applyScoreUpdate: the
   // ScoreCard renders the reference-site snapshot, never Crex scores).
-  // The 30s poll stays as the fallback, and load() merges the stored
+  // The 5s poll stays as the fallback, and load() merges the stored
   // update on top of any fetch that started before it (newest-wins). The
   // update is recorded even while the event is still loading, so the
   // later fetch merges it; the updatedAt guard stops the effect
@@ -241,7 +241,7 @@ export function Market() {
 
   // Mirror-rule staleness timer: drop the snapshot once its effective age
   // passes 60s, so a dead feed hides prices within ~1s of going stale
-  // instead of waiting for the next 30s poll. The last snapshot is kept
+  // instead of waiting for the next 5s poll. The last snapshot is kept
   // for fancy NAMES only (prices stay "—").
   useEffect(() => {
     const id = window.setInterval(() => {

@@ -2,7 +2,7 @@
 // (server/livePush.js). The backend broadcasts every scraped snapshot the
 // moment it lands, and sends the latest snapshots on connect.
 //
-// The 30s poll in the pages (useAutoRefresh) stays as the FALLBACK:
+// The 5s poll in the pages (useAutoRefresh) stays as the FALLBACK:
 // if this socket never connects, the pages keep working exactly as
 // before. This hook only makes live data arrive in ~1s instead of
 // waiting for the next poll tick.
@@ -121,7 +121,7 @@ export function useLiveRates() {
         } else if (msg.type === 'score' && typeof (data as { eventId?: unknown }).eventId === 'string') {
           // One live-score update — a new ball/run/wicket the Crex poll
           // just saw. Kept per event id; the market page merges it onto
-          // its event state (newest-wins vs its 30s poll, see Market.tsx).
+          // its event state (newest-wins vs its 5s poll, see Market.tsx).
           const update = data as unknown as LiveScoreUpdate
           setScores((prev) => ({ ...prev, [update.eventId]: update }))
           setStatus('live')

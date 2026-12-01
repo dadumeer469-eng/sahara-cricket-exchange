@@ -1,7 +1,7 @@
-# Sahara Cricket Exchange — learning demo (virtual credits)
+# Sahara Cricket Exchange
 
 Clean React + Vite + TypeScript frontend, built from scratch. Cricket only.
-All money is **virtual demo credits** — no real money, no real betting.
+All money is **play credits** — no real money, no real betting.
 
 ## Run locally
 
@@ -34,9 +34,8 @@ registration** — `POST /auth/register` is disabled server-side and this
 frontend has no Sign up UI. Accounts are created by the admin only
 (`/admin` route).
 
-## Demo logins
+## Logins
 
-- Demo user: `demo@sahara.local` / `demo1234` (10,000 demo credits)
 - Admin: `admin@sahara.local` / `admin1234`
 
 ## Pages
@@ -49,12 +48,11 @@ frontend has no Sign up UI. Accounts are created by the admin only
   "Suspend" — no bookmaker feed exists), Fancy Bet (odds only, never invented
   amounts), Premium Cricket tabs, bet slip (exchange Back/Lay offers)
 - `/multi` — My Bets / My Offers (cancel an offer)
-- `/account` — wallet, demo top-up, transactions
-- `/games` — small demo-games section, clearly labelled demo
+- `/account` — wallet, transactions
 - `/login` — login only
 - `/admin` — stats, Create User, users table (Credit / Deduct / Block-Unblock /
   Delete, respecting backend guards), bets + transactions tables, live-match
-  status, 30s refresh
+  status, 5s refresh
 
 ## Honesty notes
 

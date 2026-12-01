@@ -1214,7 +1214,7 @@ export function Admin() {
   const [tree, setTree] = useState<TreeNode[]>([])
 
   // Puppeteer Monitoring (master only — CBVS Slice 3). LAZY: fetched only
-  // when the tab is opened, never in load(), and re-polled every 30s while
+  // when the tab is opened, never in load(), and re-polled every 5s while
   // the tab stays open. 401/403 surface as an honest error, never fake data.
   const [verifyHealth, setVerifyHealth] = useState<VerifyHealth | null>(null)
   const [verifyScraper, setVerifyScraper] = useState<VerifyScraperStatus | null>(null)
@@ -1270,14 +1270,14 @@ export function Admin() {
     [],
   )
 
-  // Poll every 30s while the tab is open; leaving the tab (or unmount)
+  // Poll every 5s while the tab is open; leaving the tab (or unmount)
   // clears the interval. The first fetch happens in the nav click handler
   // below (an event, not this effect) so no setState runs inside an effect.
   // Agents never reach this (section is master-only), so no fetch fires
   // for them.
   useEffect(() => {
     if (section !== 'monitoring' || user?.role !== 'admin') return
-    const id = window.setInterval(() => loadMonitoring(buildLogParams(logOffsetRef.current)), 30000)
+    const id = window.setInterval(() => loadMonitoring(buildLogParams(logOffsetRef.current)), 5000)
     return () => window.clearInterval(id)
   }, [section, user?.role, loadMonitoring, buildLogParams])
 
@@ -1455,7 +1455,7 @@ export function Admin() {
 
   // One endpoint, one task: settles its section the moment ITS response
   // lands, capped at 12s. `gen` guards against a stale run overwriting a
-  // newer one (30s refresh overlapping a slow fetch).
+  // newer one (5s refresh overlapping a slow fetch).
   const track = useCallback(
     <T,>(gen: number, key: SectionId, p: Promise<T>, apply: (v: T) => void): Promise<void> => {
       markPending(key)
@@ -1582,7 +1582,7 @@ export function Admin() {
   // task settles its section the moment ITS response lands. A hung
   // endpoint fails that section only — the section shows its own loading
   // state, then its own Retry — and the rest of the panel keeps working.
-  // The 30s auto-refresh re-runs this and updates sections in place; it
+  // The 5s auto-refresh re-runs this and updates sections in place; it
   // never blanks the panel.
   const load = useCallback(async () => {
     if (!user || (user.role !== 'admin' && user.role !== 'agent')) {
@@ -1632,7 +1632,7 @@ export function Admin() {
   )
 
   // Auth resolves after mount: re-run once the user is known, otherwise an
-  // admin landing here straight after login sees an empty panel for 30s.
+  // admin landing here straight after login sees an empty panel for 5s.
   useEffect(() => {
     if (user) load()
   }, [user, load])
@@ -3191,7 +3191,7 @@ export function Admin() {
                       >
                         Refresh now
                       </Button>
-                      <span className="muted small">Auto-refreshes every 30s while this tab is open.</span>
+                      <span className="muted small">Auto-refreshes every 5s while this tab is open.</span>
                     </div>
                     <div className="stat-grid">
                       <div className="stat-card">

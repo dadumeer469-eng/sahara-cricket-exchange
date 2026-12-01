@@ -32,7 +32,7 @@ export function useSiteSettings(): SiteSettings | null {
 }
 
 /** Re-run `fn` every `ms` and whenever the top-bar refresh button is tapped. */
-export function useAutoRefresh(fn: () => void, ms = 30000) {
+export function useAutoRefresh(fn: () => void, ms = 5000) {
   // Bug 2 hardening: the interval must always call the LATEST `fn`, not the
   // one captured at mount. The old effect closed over the mount-time
   // callback, so after a client-side navigation (e.g. market A -> market

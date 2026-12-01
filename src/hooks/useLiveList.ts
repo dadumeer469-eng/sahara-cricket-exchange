@@ -1,12 +1,12 @@
 // Live-list subscription (F-7): list pages (Home / In-Play) subscribe to
 // the same WebSocket live push as the Market page, so suspend/stale flips
-// land in ~1s instead of on the next 30s poll.
+// land in ~1s instead of on the next 5s poll.
 //
 // 1 Dec 2026 redesign: the same feed now carries WS 'score' messages
 // (server/livePush.js broadcastScore — Crex score/wickets/balls). The
 // lists merge those into their Crex events too, so a wicket or a run
 // shows on Home / In-Play the moment it shows on the Market page — the
-// 30s poll stays only as fallback/catch-up, never the primary path.
+// 5s poll stays only as fallback/catch-up, never the primary path.
 //
 // Staleness is judged on EFFECTIVE age: the server-stamped ageSec at
 // receipt time + client elapsed time since receipt. (The server clock runs

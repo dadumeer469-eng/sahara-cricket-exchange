@@ -6,8 +6,8 @@
 // live ones — same freshness rule (ageSec <= 60), same no-rate = no-show.
 //
 // Sources, newest-wins per matchKey:
-//   1. REST GET /api/scraped-rates on mount + every 30s (fallback when
-//      the socket is down — the pages' own 30s poll cadence).
+//   1. REST GET /api/scraped-rates on mount + every 5s (fallback when
+//      the socket is down — the pages' own 5s poll cadence).
 //   2. The backend's WebSocket live push (useLiveRates): the welcome
 //      'rates' message carries the latest snapshot per match (ANY status —
 //      the backend broadcasts every snapshot on ingest), and each 'rate'
@@ -29,7 +29,7 @@ import { useLiveRates } from './useLiveRates'
 import { SCRAPED_FRESH_MAX_AGE_SEC } from '../scraped'
 import type { ScrapedSnapshot } from '../scraped'
 
-const POLL_MS = 30000
+const POLL_MS = 5000
 const STALE_SWEEP_MS = 5000
 
 export function useScrapedSnapshots(): ScrapedSnapshot[] {
@@ -37,7 +37,7 @@ export function useScrapedSnapshots(): ScrapedSnapshot[] {
   const { snapshots: wsSnaps } = useLiveRates()
   const receiptRef = useRef(new Map<string, { at: number; ageSec: number; receivedAt: string }>())
 
-  // REST fallback: initial load + every 30s. Merged newest-wins — a REST
+  // REST fallback: initial load + every 5s. Merged newest-wins — a REST
   // response that started before a newer WS push must never overwrite it.
   useEffect(() => {
     let alive = true

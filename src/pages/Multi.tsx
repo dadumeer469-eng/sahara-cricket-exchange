@@ -289,7 +289,7 @@ export function Multi() {
         </>
       )}
       <p className="muted small">
-        All amounts are virtual credits. <Link to="/account" className="link-44">Account &amp; wallet</Link>
+        <Link to="/account" className="link-44">Account &amp; wallet</Link>
       </p>
     </div>
   )

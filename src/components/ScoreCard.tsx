@@ -35,7 +35,6 @@ function FlagImg({ flagKey, alt }: { flagKey: string; alt: string }) {
 
 export function ScoreCard({ event }: { event: CricketEvent }) {
   const card = crexScoreCard(event)
-  const isFinished = event.status === 'finished'
 
   // Not started (or no Crex innings data yet): teams + start time + venue
   // only — no score, no overs, no meta (§6.6).
@@ -71,11 +70,9 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
   }
   if (detail?.oversLeftToday) metaItems.push(`Overs Left Today: ${detail.oversLeftToday}`)
 
-  // All innings, both teams (defect 4) — the card used to show only the
-  // batting side's innings. Rendered only when the live payload carries
-  // innings data; nothing is shown for a match that has not started.
-  const showDetail = card.allInningsText !== null || (isFinished && card.statusText !== null)
-
+  // Innings-by-innings breakdown removed (owner order, 1 Dec 2026) —
+  // the market page shows only the current live scorecard (score, overs,
+  // batsmen, bowler, CRR, target, ball strip).
   return (
     <div className="score-card" role="status">
       <div className="sc-row1">
@@ -154,18 +151,6 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
         )
       })()}
 
-      {showDetail && (
-        <div className="sc-detail">
-          {card.allInningsText?.map((line) => (
-            <div key={line} className="sc-detail-row">
-              {line}
-            </div>
-          ))}
-          {isFinished && card.statusText && (
-            <div className="sc-detail-row sc-result">{card.statusText}</div>
-          )}
-        </div>
-      )}
     </div>
   )
 }

@@ -238,12 +238,12 @@ export function Layout({ children }: { children: ReactNode }) {
   )
 }
 
+// Notice banner removed (owner order, 1 Dec 2026): the disclaimer text
+// no longer appears anywhere on the site. The component is kept as a
+// no-op so existing imports (incl. Admin/Agent pages, owned by another
+// agent) keep compiling.
 export function NoticeBanner() {
-  return (
-    <div className="notice-banner">
-      All balances are <strong>virtual credits</strong>. No real money, no real betting.
-    </div>
-  )
+  return null
 }
 
 export function ErrorBox({ message }: { message: string }) {

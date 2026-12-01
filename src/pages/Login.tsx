@@ -43,7 +43,7 @@ export function Login() {
       <NoticeBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Log in</h1>
       <p className="muted" style={{ margin: '0 2px 14px' }}>
-        Log in to place bets with virtual credits. There is no public registration —
+        Log in to place bets. There is no public registration —
         accounts are created by the admin only.
       </p>
 

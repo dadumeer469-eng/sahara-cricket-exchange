@@ -55,7 +55,7 @@ export function Home() {
       <NoticeBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Sahara Cricket Exchange</h1>
       <p className="muted" style={{ margin: '0 2px 12px' }}>
-        Live cricket — scores, match odds and fancy markets, all with virtual credits.
+        Live cricket — scores, match odds and fancy markets.
       </p>
 
       {error && <ErrorBox message={error} />}

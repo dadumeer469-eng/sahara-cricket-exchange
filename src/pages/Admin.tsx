@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -15,6 +15,8 @@ import {
   fetchAdminBets,
   fetchAdminEvents,
   fetchAdminExposure,
+  fetchAdminMatches,
+  fetchAdminMatchReport,
   fetchAdminMe,
   fetchAdminOverview,
   fetchAdminSettings,
@@ -53,6 +55,8 @@ import {
 import type {
   AdminEvent,
   AdminExposure,
+  AdminMatchReport,
+  AdminMatchSummary,
   AdminOverview,
   AdminReports,
   AdminRole,
@@ -70,6 +74,7 @@ import type {
   SiteSettings,
   StaffMe,
   TopupRequest,
+  UnifiedBetRow,
   User,
   WalletTx,
 } from '../api'
@@ -96,6 +101,7 @@ type SectionId =
   | 'players'
   | 'users'
   | 'bets'
+  | 'match-reports'
   | 'markets'
   | 'risk'
   | 'payments'
@@ -113,6 +119,7 @@ const MASTER_SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'players', label: 'Players' },
   { id: 'users', label: 'Users' },
   { id: 'bets', label: 'Bets' },
+  { id: 'match-reports', label: 'Match Reports' },
   { id: 'markets', label: 'Markets & Events' },
   { id: 'risk', label: 'Risk & Exposure' },
   { id: 'payments', label: 'Payments' },
@@ -151,17 +158,178 @@ async function safe<T>(p: Promise<T>): Promise<T | null> {
   }
 }
 
-function isOpenBet(b: Bet): boolean {
+function isOpenBet(b: { status: string }): boolean {
   const s = (b.status || '').toLowerCase()
   return s === 'open' || s === 'pending' || s === 'unsettled' || s === 'active'
 }
 
-function betUserEmail(b: Bet): string {
-  return b.userEmail ?? b.user_email ?? b.email ?? ''
+function betUserEmail(b: Bet | UnifiedBetRow): string {
+  return (
+    (b as UnifiedBetRow).userEmail ??
+    (b as Bet).user_email ??
+    (b as Bet).email ??
+    (b as UnifiedBetRow).backerEmail ??
+    ''
+  )
 }
 
-function betEventLabel(b: Bet): string {
-  return b.eventLabel ?? b.event_label ?? b.event_id ?? ''
+function betEventLabel(b: Bet | UnifiedBetRow): string {
+  return (
+    (b as UnifiedBetRow).eventLabel ??
+    (b as Bet).event_label ??
+    (b as UnifiedBetRow).eventId ??
+    (b as Bet).event_id ??
+    ''
+  )
+}
+
+/* ---------------- Unified bet rows (GET /admin/bets, match reports, user history) ----------------
+ * One list covers legacy bets, exchange offers and matched pairs — a user with
+ * only matched exchange bets used to show "No bets yet" because this panel
+ * read the legacy bets table alone. Fancy rows carry market 'Fancy' and the
+ * fancy row name as the selection. */
+
+function kindLabel(kind: UnifiedBetRow['kind'] | undefined): string {
+  if (kind === 'offer') return 'Offer'
+  if (kind === 'pair') return 'Pair'
+  return 'Bet'
+}
+
+function unifiedCreatedAt(r: UnifiedBetRow): string {
+  return r.createdAt ?? r.created_at ?? ''
+}
+
+/** Who this row belongs to. Pair rows have no single user — show backer ↔ layer. */
+function unifiedBetActors(r: UnifiedBetRow): string {
+  if (r.userEmail) return r.userEmail
+  if (r.backerEmail || r.layerEmail) {
+    if (r.backerEmail && r.layerEmail) return `${r.backerEmail} ↔ ${r.layerEmail}`
+    return r.backerEmail ?? r.layerEmail ?? ''
+  }
+  return betUserEmail(r)
+}
+
+/** Newest first — "date-wise" everywhere the unified list is shown. */
+function sortUnifiedNewest(rows: UnifiedBetRow[]): UnifiedBetRow[] {
+  return [...rows].sort((a, b) => {
+    const ta = new Date(unifiedCreatedAt(a)).getTime()
+    const tb = new Date(unifiedCreatedAt(b)).getTime()
+    return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta)
+  })
+}
+
+function UnifiedBetsTable({
+  rows,
+  limit = 100,
+  showUser = true,
+  showEvent = true,
+}: {
+  rows: UnifiedBetRow[]
+  limit?: number
+  showUser?: boolean
+  showEvent?: boolean
+}) {
+  const sorted = sortUnifiedNewest(rows).slice(0, limit)
+  if (sorted.length === 0) return <p className="muted small">No bets yet.</p>
+  return (
+    <div className="table-wrap">
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>Type</th>
+            {showEvent && <th>Event / Market</th>}
+            {!showEvent && <th>Market</th>}
+            <th>Selection</th>
+            <th>Rate</th>
+            <th>Stake</th>
+            <th>Status</th>
+            <th>Time &amp; date</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((r) => (
+            <tr key={`${r.kind}-${r.id}`}>
+              <td>
+                <Badge variant={r.kind === 'offer' ? 'secondary' : r.kind === 'pair' ? 'outline' : 'default'}>
+                  {kindLabel(r.kind)}
+                </Badge>
+                {r.side && (
+                  <>
+                    <br />
+                    <span className="muted small">{r.side}</span>
+                  </>
+                )}
+              </td>
+              <td>
+                {showEvent && betEventLabel(r) && (
+                  <>
+                    <strong>{betEventLabel(r)}</strong>
+                    <br />
+                  </>
+                )}
+                <span className="muted small">{r.market}</span>
+                {showUser && unifiedBetActors(r) && (
+                  <>
+                    <br />
+                    <span className="muted small">{unifiedBetActors(r)}</span>
+                  </>
+                )}
+              </td>
+              <td>{r.selection}</td>
+              <td>{r.odds}</td>
+              <td>
+                {fmt(r.stake)}
+                {r.kind === 'offer' && r.matchedStake !== undefined && r.matchedStake !== null && (
+                  <>
+                    <br />
+                    <span className="muted small">matched {fmt(r.matchedStake)}</span>
+                  </>
+                )}
+                {r.kind === 'pair' && r.liability !== undefined && r.liability !== null && (
+                  <>
+                    <br />
+                    <span className="muted small">liability {fmt(r.liability)}</span>
+                  </>
+                )}
+                {r.potential_return !== undefined && r.potential_return !== null && (
+                  <>
+                    <br />
+                    <span className="muted small">return {fmt(r.potential_return)}</span>
+                  </>
+                )}
+              </td>
+              <td>
+                {r.status}
+                {r.winner ? (
+                  <>
+                    <br />
+                    <span className="muted small">winner: {r.winner}</span>
+                  </>
+                ) : null}
+                {r.realised !== undefined && r.realised !== null && r.status.toLowerCase() !== 'open' && (
+                  <>
+                    <br />
+                    <span className={r.realised >= 0 ? 'pl-profit' : 'pl-loss'}>
+                      {r.realised >= 0 ? '+' : ''}
+                      {fmt(r.realised)}
+                    </span>
+                  </>
+                )}
+              </td>
+              <td>{fmtDate(unifiedCreatedAt(r))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** Net P/L figure: green profit, red loss, muted zero. */
+function NetCell({ net }: { net: number | null | undefined }) {
+  if (net === null || net === undefined) return <>—</>
+  if (net === 0) return <span className="pl-zero">0</span>
+  return <span className={net > 0 ? 'pl-profit' : 'pl-loss'}>{net > 0 ? '+' : ''}{fmt(net)}</span>
 }
 
 /* ---------------- User row (kept from the old panel, + Details) ---------------- */
@@ -553,8 +721,14 @@ function UserDetailDialog({
                 {saving ? 'Saving…' : 'Save limits'}
               </Button>
             </form>
-            <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Bet history ({detail.bets.length})</h3>
-            {detail.bets.length === 0 ? (
+            <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>
+              Bet history ({(detail.betHistory ?? detail.bets ?? []).length})
+            </h3>
+            {detail.betHistory ? (
+              // Unified history: legacy bets + exchange offers + matched pairs,
+              // newest first. Fancy rows show market 'Fancy' + the fancy row name.
+              <UnifiedBetsTable rows={detail.betHistory} limit={50} showUser={false} showEvent />
+            ) : (detail.bets ?? []).length === 0 ? (
               <p className="muted small">No bets yet.</p>
             ) : (
               <div className="table-wrap">
@@ -570,7 +744,7 @@ function UserDetailDialog({
                     </tr>
                   </thead>
                   <tbody>
-                    {detail.bets.slice(0, 20).map((b) => (
+                    {(detail.bets ?? []).slice(0, 20).map((b) => (
                       <tr key={b.id}>
                         <td>{b.market}</td>
                         <td>{b.selection}</td>
@@ -583,6 +757,55 @@ function UserDetailDialog({
                   </tbody>
                 </table>
               </div>
+            )}
+            {detail.matchPL && (
+              <>
+                <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>
+                  P/L per match ({detail.matchPL.matches.length})
+                </h3>
+                {detail.matchPL.matches.length === 0 ? (
+                  <p className="muted small">No settled match P/L yet.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Match</th>
+                          <th>Staked</th>
+                          <th>Won</th>
+                          <th>Net</th>
+                          <th>Open stake</th>
+                          <th>Bets</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detail.matchPL.matches.map((m) => (
+                          <tr key={m.eventId}>
+                            <td>
+                              <strong>{m.label}</strong>
+                              <br />
+                              <span className="muted small">{m.league} · {m.status}</span>
+                            </td>
+                            <td>{fmt(m.staked)}</td>
+                            <td>{fmt(m.wonAmount)}</td>
+                            <td><NetCell net={m.net} /></td>
+                            <td>{fmt(m.openStake)}</td>
+                            <td>{m.bets}</td>
+                          </tr>
+                        ))}
+                        <tr>
+                          <td><strong>Total</strong></td>
+                          <td><strong>{fmt(detail.matchPL.totals.staked)}</strong></td>
+                          <td><strong>{fmt(detail.matchPL.totals.wonAmount)}</strong></td>
+                          <td><NetCell net={detail.matchPL.totals.net} /></td>
+                          <td><strong>{fmt(detail.matchPL.totals.openStake)}</strong></td>
+                          <td><strong>{detail.matchPL.totals.bets}</strong></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             )}
             <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Transactions ({detail.transactions.length})</h3>
             {detail.transactions.length === 0 ? (
@@ -860,7 +1083,8 @@ export function Admin() {
 
   const [stats, setStats] = useState<Record<string, unknown> | null>(null)
   const [users, setUsers] = useState<User[]>([])
-  const [bets, setBets] = useState<Bet[]>([])
+  // Unified list: legacy bets + exchange offers + matched pairs (GET /admin/bets).
+  const [bets, setBets] = useState<UnifiedBetRow[]>([])
   const [txs, setTxs] = useState<WalletTx[]>([])
   const [liveNote, setLiveNote] = useState<string>('—')
   const [overview, setOverview] = useState<AdminOverview | null>(null)
@@ -886,9 +1110,20 @@ export function Admin() {
   const [mySettlement, setMySettlement] = useState<Settlement | null>(null)
   const [agentReports, setAgentReports] = useState<AgentPnl[]>([])
 
+  // Match reports (master only — they carry admin profit/loss per match).
+  const [matchReports, setMatchReports] = useState<AdminMatchSummary[] | null>(null)
+  const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null)
+  const [matchReport, setMatchReport] = useState<AdminMatchReport | null>(null)
+  const [matchReportLoading, setMatchReportLoading] = useState(false)
+  const [matchReportErr, setMatchReportErr] = useState<string | null>(null)
+  // Guards the expand fetch: a slow response for match A must never overwrite
+  // match B's report if the admin taps another match first.
+  const matchReportReqRef = useRef(0)
+
   // Filters
   const [userSearch, setUserSearch] = useState('')
   const [betTab, setBetTab] = useState<'all' | 'open' | 'settled' | 'voided'>('all')
+  const [betKind, setBetKind] = useState<'all' | 'bet' | 'offer' | 'pair'>('all')
   const [betEmail, setBetEmail] = useState('')
   const [betEvent, setBetEvent] = useState('')
   const [eventStatus, setEventStatus] = useState<'all' | 'live' | 'upcoming' | 'finished'>('all')
@@ -1012,7 +1247,7 @@ export function Admin() {
       setError(null)
     }
     // New endpoints — each degrades independently if the backend hasn't deployed them yet.
-    const [ov, evs, exp, tu, rep, dash, rk, pls] = await Promise.all([
+    const [ov, evs, exp, tu, rep, dash, rk, pls, mr] = await Promise.all([
       safe(fetchAdminOverview()),
       safe(fetchAdminEvents()),
       safe(fetchAdminExposure()),
@@ -1021,6 +1256,8 @@ export function Admin() {
       safe(fetchDashboard()),
       safe(fetchRisk()),
       safe(fetchPlayers()),
+      // Match reports carry admin P/L — master only; agents never fetch them.
+      isMaster ? safe(fetchAdminMatches()) : Promise.resolve(null),
     ])
     if (ov) setOverview(ov)
     if (evs) setEvents(evs)
@@ -1030,6 +1267,7 @@ export function Admin() {
     if (dash) setDashboard(dash)
     if (rk) setRisk(rk)
     if (pls) setPlayers(pls)
+    if (mr) setMatchReports(mr)
     if (isMaster) {
       const [pr, st, au, ag, ar, stl] = await Promise.all([
         safe(fetchPromotions()),
@@ -1389,16 +1627,43 @@ export function Admin() {
     return u.email.toLowerCase().includes(q) || u.name.toLowerCase().includes(q)
   })
 
-  const filteredBets = bets.filter((b) => {
-    if (betTab === 'open' && !isOpenBet(b)) return false
-    if (betTab === 'settled' && b.status.toLowerCase() !== 'settled') return false
-    if (betTab === 'voided' && b.status.toLowerCase() !== 'voided' && b.status.toLowerCase() !== 'void') return false
-    const eq = betEmail.trim().toLowerCase()
-    if (eq && !betUserEmail(b).toLowerCase().includes(eq)) return false
-    const evq = betEvent.trim().toLowerCase()
-    if (evq && !betEventLabel(b).toLowerCase().includes(evq)) return false
-    return true
-  })
+  const filteredBets = sortUnifiedNewest(
+    bets.filter((b) => {
+      if (betTab === 'open' && !isOpenBet(b)) return false
+      if (betTab === 'settled' && !['settled', 'won', 'lost'].includes(b.status.toLowerCase())) return false
+      if (betTab === 'voided' && !['voided', 'void', 'cancelled'].includes(b.status.toLowerCase())) return false
+      if (betKind !== 'all' && (b.kind ?? 'bet') !== betKind) return false
+      const eq = betEmail.trim().toLowerCase()
+      if (eq && !unifiedBetActors(b).toLowerCase().includes(eq)) return false
+      const evq = betEvent.trim().toLowerCase()
+      if (evq && !betEventLabel(b).toLowerCase().includes(evq)) return false
+      return true
+    }),
+  )
+
+  const toggleMatchReport = async (eventId: string) => {
+    if (expandedMatchId === eventId) {
+      setExpandedMatchId(null)
+      setMatchReport(null)
+      setMatchReportErr(null)
+      return
+    }
+    const req = ++matchReportReqRef.current
+    setExpandedMatchId(eventId)
+    setMatchReport(null)
+    setMatchReportErr(null)
+    setMatchReportLoading(true)
+    try {
+      const report = await fetchAdminMatchReport(eventId)
+      if (matchReportReqRef.current !== req) return
+      setMatchReport(report)
+    } catch (e) {
+      if (matchReportReqRef.current !== req) return
+      setMatchReportErr(e instanceof ApiError ? e.message : 'Could not load match report.')
+    } finally {
+      if (matchReportReqRef.current === req) setMatchReportLoading(false)
+    }
+  }
 
   const filteredEvents = events.filter((ev) => {
     if (eventStatus === 'all') return true
@@ -1887,6 +2152,10 @@ export function Admin() {
             {section === 'bets' && (
               <div>
                 <h2 className="section-title" style={{ marginTop: 0 }}>Bets ({filteredBets.length} of {bets.length})</h2>
+                <p className="muted small" style={{ margin: '0 0 8px' }}>
+                  Unified list — legacy bets, exchange offers and matched pairs. Fancy rows show market
+                  &lsquo;Fancy&rsquo; and the fancy row name. All amounts are virtual credits.
+                </p>
                 <Tabs value={betTab} onValueChange={(v) => setBetTab(v as typeof betTab)} className="gap-0">
                   <TabsList aria-label="Bet status filter">
                     <TabsTrigger value="all">All</TabsTrigger>
@@ -1904,6 +2173,15 @@ export function Admin() {
                     <Label htmlFor="bet-event">Filter by event</Label>
                     <Input id="bet-event" type="search" value={betEvent} onChange={(e) => setBetEvent(e.target.value)} placeholder="Team name or event id" />
                   </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <Label htmlFor="bet-kind">Type</Label>
+                    <select id="bet-kind" value={betKind} onChange={(e) => setBetKind(e.target.value as typeof betKind)}>
+                      <option value="all">All types</option>
+                      <option value="bet">Bets</option>
+                      <option value="offer">Offers</option>
+                      <option value="pair">Matched pairs</option>
+                    </select>
+                  </div>
                 </div>
                 {filteredBets.length === 0 ? (
                   <div className="card muted" style={{ marginTop: 10 }}>No bets match these filters.</div>
@@ -1912,60 +2190,323 @@ export function Admin() {
                     <table className="data-table">
                       <thead>
                         <tr>
+                          <th>Type</th>
                           <th>Event / Market</th>
                           <th>Selection</th>
-                          <th>Odds</th>
+                          <th>Rate</th>
                           <th>Stake</th>
-                          <th>Return</th>
                           <th>Status</th>
-                          <th>Date</th>
+                          <th>Time &amp; date</th>
                           <th>Action</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredBets.slice(0, 100).map((b) => (
-                          <tr key={b.id}>
-                            <td>
-                              {betEventLabel(b) !== b.event_id && <strong>{betEventLabel(b)}</strong>}
-                              {betEventLabel(b) !== b.event_id && <br />}
-                              <span className="muted small">{b.market}</span>
-                              {betUserEmail(b) && (
-                                <>
-                                  <br />
-                                  <span className="muted small">{betUserEmail(b)}</span>
-                                </>
-                              )}
-                            </td>
-                            <td>{b.selection}</td>
-                            <td>{b.odds}</td>
-                            <td>{b.stake}</td>
-                            <td>{b.potential_return}</td>
-                            <td>{b.status}</td>
-                            <td>{fmtDate(b.created_at)}</td>
-                            <td>
-                              {isOpenBet(b) && (
-                                <>
-                                  <Button size="sm" variant="outline" type="button" onClick={() => { setVoidBetId(b.id); setVoidReason('') }}>
-                                    Void
-                                  </Button>{' '}
-                                  {isMaster && (
-                                    <Button size="sm" type="button" onClick={() => { setSettleBetId(b.id); setSettleBetResult('won') }}>
-                                      Settle
+                        {filteredBets.slice(0, 100).map((b) => {
+                          // Void / settle / correct act on a legacy bet id only —
+                          // offers and matched pairs have no such endpoint.
+                          const isLegacyBet = (b.kind ?? 'bet') === 'bet'
+                          return (
+                            <tr key={`${b.kind}-${b.id}`}>
+                              <td>
+                                <Badge variant={b.kind === 'offer' ? 'secondary' : b.kind === 'pair' ? 'outline' : 'default'}>
+                                  {kindLabel(b.kind)}
+                                </Badge>
+                                {b.side && (
+                                  <>
+                                    <br />
+                                    <span className="muted small">{b.side}</span>
+                                  </>
+                                )}
+                              </td>
+                              <td>
+                                {betEventLabel(b) && (
+                                  <>
+                                    <strong>{betEventLabel(b)}</strong>
+                                    <br />
+                                  </>
+                                )}
+                                <span className="muted small">{b.market}</span>
+                                {unifiedBetActors(b) && (
+                                  <>
+                                    <br />
+                                    <span className="muted small">{unifiedBetActors(b)}</span>
+                                  </>
+                                )}
+                              </td>
+                              <td>{b.selection}</td>
+                              <td>{b.odds}</td>
+                              <td>
+                                {fmt(b.stake)}
+                                {b.kind === 'offer' && b.matchedStake !== undefined && b.matchedStake !== null && (
+                                  <>
+                                    <br />
+                                    <span className="muted small">matched {fmt(b.matchedStake)}</span>
+                                  </>
+                                )}
+                                {b.kind === 'pair' && b.liability !== undefined && b.liability !== null && (
+                                  <>
+                                    <br />
+                                    <span className="muted small">liability {fmt(b.liability)}</span>
+                                  </>
+                                )}
+                                {b.potential_return !== undefined && b.potential_return !== null && (
+                                  <>
+                                    <br />
+                                    <span className="muted small">return {fmt(b.potential_return)}</span>
+                                  </>
+                                )}
+                              </td>
+                              <td>
+                                {b.status}
+                                {b.winner ? (
+                                  <>
+                                    <br />
+                                    <span className="muted small">winner: {b.winner}</span>
+                                  </>
+                                ) : null}
+                                {b.realised !== undefined && b.realised !== null && b.status.toLowerCase() !== 'open' && (
+                                  <>
+                                    <br />
+                                    <span className={b.realised >= 0 ? 'pl-profit' : 'pl-loss'}>
+                                      {b.realised >= 0 ? '+' : ''}
+                                      {fmt(b.realised)}
+                                    </span>
+                                  </>
+                                )}
+                              </td>
+                              <td>{fmtDate(unifiedCreatedAt(b))}</td>
+                              <td>
+                                {!isLegacyBet ? (
+                                  <span className="muted small">—</span>
+                                ) : isOpenBet(b) ? (
+                                  <>
+                                    <Button size="sm" variant="outline" type="button" onClick={() => { setVoidBetId(b.id); setVoidReason('') }}>
+                                      Void
+                                    </Button>{' '}
+                                    {isMaster && (
+                                      <Button size="sm" type="button" onClick={() => { setSettleBetId(b.id); setSettleBetResult('won') }}>
+                                        Settle
+                                      </Button>
+                                    )}
+                                  </>
+                                ) : (
+                                  isMaster && (b.status === 'won' || b.status === 'lost') && (
+                                    <Button size="sm" variant="outline" type="button" onClick={() => { setCorrectBetId(b.id); setCorrectBetResult(b.status === 'won' ? 'lost' : 'won'); setCorrectBetReason('') }}>
+                                      Correct
                                     </Button>
-                                  )}
-                                </>
-                              )}
-                              {!isOpenBet(b) && isMaster && (b.status === 'won' || b.status === 'lost') && (
-                                <Button size="sm" variant="outline" type="button" onClick={() => { setCorrectBetId(b.id); setCorrectBetResult(b.status === 'won' ? 'lost' : 'won'); setCorrectBetReason('') }}>
-                                  Correct
-                                </Button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
+                                  )
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })}
                       </tbody>
                     </table>
                   </div>
+                )}
+              </div>
+            )}
+
+            {/* ---------------- Match Reports (master only) ---------------- */}
+            {section === 'match-reports' && isMaster && (
+              <div>
+                <h2 className="section-title" style={{ marginTop: 0 }}>
+                  Match Reports ({matchReports?.length ?? 0})
+                </h2>
+                <p className="muted small" style={{ margin: '0 0 8px' }}>
+                  Admin profit / loss per match, who bet, who won and who lost. Tap a match to expand
+                  it. All amounts are virtual DEMO credits.
+                </p>
+                {!matchReports ? (
+                  <div className="admin-note">
+                    Match reports endpoint not available yet — it will fill in once the backend deploy lands.
+                  </div>
+                ) : matchReports.length === 0 ? (
+                  <div className="card muted">No matches with bets yet.</div>
+                ) : (
+                  <>
+                    <div className="stat-grid">
+                      <div className="stat-card">
+                        <div className="k">Admin profit (all matches)</div>
+                        <div className="v">{fmt(matchReports.reduce((s, m) => s + (m.adminProfit ?? 0), 0))}</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="k">Admin loss (all matches)</div>
+                        <div className="v">{fmt(matchReports.reduce((s, m) => s + (m.adminLoss ?? 0), 0))}</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="k">Admin net (all matches)</div>
+                        <div className="v">
+                          <NetCell net={matchReports.reduce((s, m) => s + (m.adminNet ?? 0), 0)} />
+                        </div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="k">Total bets</div>
+                        <div className="v">{fmt(matchReports.reduce((s, m) => s + (m.betsCount ?? 0), 0))}</div>
+                      </div>
+                    </div>
+                    <div className="table-wrap card">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Match</th>
+                            <th>Admin profit</th>
+                            <th>Admin loss</th>
+                            <th>Net</th>
+                            <th>Bettors</th>
+                            <th>Winners</th>
+                            <th>Losers</th>
+                            <th>Bets</th>
+                            <th>Latest bet</th>
+                            <th></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {matchReports.map((m) => {
+                            const expanded = expandedMatchId === m.eventId
+                            return (
+                              <Fragment key={m.eventId}>
+                                <tr className="admin-row-click" onClick={() => void toggleMatchReport(m.eventId)}>
+                                  <td>
+                                    <strong>{m.label}</strong>
+                                    <br />
+                                    <span className="muted small">{m.league} · {m.status}</span>
+                                  </td>
+                                  <td>{fmt(m.adminProfit)}</td>
+                                  <td>{fmt(m.adminLoss)}</td>
+                                  <td><NetCell net={m.adminNet} /></td>
+                                  <td>{m.bettorCount}</td>
+                                  <td>{m.winnersCount}</td>
+                                  <td>{m.losersCount}</td>
+                                  <td>{m.betsCount}</td>
+                                  <td>{fmtDate(m.latestBetAt)}</td>
+                                  <td>
+                                    <Button size="sm" variant="outline" type="button" onClick={(e) => { e.stopPropagation(); void toggleMatchReport(m.eventId) }}>
+                                      {expanded ? 'Hide' : 'View'}
+                                    </Button>
+                                  </td>
+                                </tr>
+                                {expanded && (
+                                  <tr key={`${m.eventId}-detail`}>
+                                    <td colSpan={10}>
+                                      {matchReportLoading && <Loading />}
+                                      {matchReportErr && <ErrorBox message={matchReportErr} />}
+                                      {!matchReportLoading && !matchReportErr && matchReport && (
+                                        <div style={{ padding: '4px 0 8px' }}>
+                                          <div className="stat-grid">
+                                            <div className="stat-card"><div className="k">Admin profit</div><div className="v">{fmt(matchReport.adminProfit)}</div></div>
+                                            <div className="stat-card"><div className="k">Admin loss</div><div className="v">{fmt(matchReport.adminLoss)}</div></div>
+                                            <div className="stat-card"><div className="k">Admin net</div><div className="v"><NetCell net={matchReport.adminNet} /></div></div>
+                                            <div className="stat-card"><div className="k">Total staked</div><div className="v">{fmt(matchReport.totalStaked)}</div></div>
+                                            <div className="stat-card"><div className="k">Total matched</div><div className="v">{fmt(matchReport.totalMatched)}</div></div>
+                                            <div className="stat-card"><div className="k">Bettors</div><div className="v">{fmt(matchReport.bettorCount)}</div></div>
+                                          </div>
+
+                                          <h3 style={{ margin: '12px 0 8px', fontSize: 15 }}>
+                                            Bettors ({matchReport.users.length})
+                                          </h3>
+                                          {matchReport.users.length === 0 ? (
+                                            <p className="muted small">No bettors on this match.</p>
+                                          ) : (
+                                            <div className="table-wrap">
+                                              <table className="data-table">
+                                                <thead>
+                                                  <tr>
+                                                    <th>User</th>
+                                                    <th>Staked</th>
+                                                    <th>Won</th>
+                                                    <th>Net</th>
+                                                    <th>Open stake</th>
+                                                    <th>Bets</th>
+                                                  </tr>
+                                                </thead>
+                                                <tbody>
+                                                  {matchReport.users.map((u) => (
+                                                    <tr key={u.userId}>
+                                                      <td>
+                                                        {u.email}
+                                                        {u.isBot && (
+                                                          <>
+                                                            <br />
+                                                            <span className="muted small">Bot</span>
+                                                          </>
+                                                        )}
+                                                      </td>
+                                                      <td>{fmt(u.staked)}</td>
+                                                      <td>{fmt(u.wonAmount)}</td>
+                                                      <td><NetCell net={u.net} /></td>
+                                                      <td>{fmt(u.openStake)}</td>
+                                                      <td>{u.bets}</td>
+                                                    </tr>
+                                                  ))}
+                                                </tbody>
+                                              </table>
+                                            </div>
+                                          )}
+
+                                          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', marginTop: 12 }}>
+                                            <div>
+                                              <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>
+                                                Winners ({matchReport.winners.length})
+                                              </h3>
+                                              {matchReport.winners.length === 0 ? (
+                                                <p className="muted small">No winners yet.</p>
+                                              ) : (
+                                                <div className="table-wrap">
+                                                  <table className="data-table">
+                                                    <thead><tr><th>User</th><th>Net</th></tr></thead>
+                                                    <tbody>
+                                                      {matchReport.winners.map((u) => (
+                                                        <tr key={u.userId}>
+                                                          <td>{u.email}{u.isBot ? ' · Bot' : ''}</td>
+                                                          <td><NetCell net={u.net} /></td>
+                                                        </tr>
+                                                      ))}
+                                                    </tbody>
+                                                  </table>
+                                                </div>
+                                              )}
+                                            </div>
+                                            <div>
+                                              <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>
+                                                Losers ({matchReport.losers.length})
+                                              </h3>
+                                              {matchReport.losers.length === 0 ? (
+                                                <p className="muted small">No losers yet.</p>
+                                              ) : (
+                                                <div className="table-wrap">
+                                                  <table className="data-table">
+                                                    <thead><tr><th>User</th><th>Net</th></tr></thead>
+                                                    <tbody>
+                                                      {matchReport.losers.map((u) => (
+                                                        <tr key={u.userId}>
+                                                          <td>{u.email}{u.isBot ? ' · Bot' : ''}</td>
+                                                          <td><NetCell net={u.net} /></td>
+                                                        </tr>
+                                                      ))}
+                                                    </tbody>
+                                                  </table>
+                                                </div>
+                                              )}
+                                            </div>
+                                          </div>
+
+                                          <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>
+                                            Bets ({matchReport.bets.length})
+                                          </h3>
+                                          <UnifiedBetsTable rows={matchReport.bets} limit={200} showUser showEvent={false} />
+                                        </div>
+                                      )}
+                                    </td>
+                                  </tr>
+                                )}
+                              </Fragment>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
               </div>
             )}

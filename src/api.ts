@@ -422,8 +422,118 @@ export async function fetchAdminUsers(): Promise<User[]> {
   return request<User[]>('/admin/users')
 }
 
-export async function fetchAdminBets(): Promise<Bet[]> {
-  return request<Bet[]>('/admin/bets')
+export async function fetchAdminBets(): Promise<UnifiedBetRow[]> {
+  return request<UnifiedBetRow[]>('/admin/bets')
+}
+
+// ---------- Admin match reports (GET /admin/matches, /admin/matches/:eventId) ----------
+
+/** One row of the unified admin bet list: a legacy bet, an exchange offer, or a matched pair. */
+export type UnifiedBetKind = 'bet' | 'offer' | 'pair'
+
+export interface UnifiedBetRow {
+  kind: UnifiedBetKind
+  id: string
+  userId?: string
+  userEmail?: string
+  backerId?: string | null
+  backerEmail?: string | null
+  layerId?: string | null
+  layerEmail?: string | null
+  eventId?: string
+  eventLabel?: string
+  market: string
+  /** Fancy rows: market 'Fancy', selection = the fancy row name. */
+  selection: string
+  side?: string
+  odds: number
+  stake: number
+  liability?: number
+  matchedStake?: number
+  status: string
+  winner?: string | null
+  realised?: number | null
+  createdAt: string
+  settledAt?: string | null
+  // Legacy aliases — tolerated so an older backend shape still renders.
+  created_at?: string
+  user_email?: string
+  event_id?: string
+  event_label?: string
+  potential_return?: number
+}
+
+export interface MatchReportUserRow {
+  userId: string
+  email: string
+  isBot: boolean
+  staked: number
+  wonAmount: number
+  net: number
+  openStake: number
+  bets: number
+}
+
+export interface AdminMatchSummary {
+  eventId: string
+  label: string
+  league: string
+  status: string
+  adminProfit: number
+  adminLoss: number
+  adminNet: number
+  totalStaked: number
+  totalMatched: number
+  bettorCount: number
+  winnersCount: number
+  losersCount: number
+  betsCount: number
+  latestBetAt: string | null
+}
+
+export interface AdminMatchReport {
+  eventId: string
+  label: string
+  league: string
+  status: string
+  adminProfit: number
+  adminLoss: number
+  adminNet: number
+  totalStaked: number
+  totalMatched: number
+  bettorCount: number
+  winners: MatchReportUserRow[]
+  losers: MatchReportUserRow[]
+  users: MatchReportUserRow[]
+  bets: UnifiedBetRow[]
+  currency: 'DEMO'
+  virtual: boolean
+}
+
+export async function fetchAdminMatches(): Promise<AdminMatchSummary[]> {
+  return request<AdminMatchSummary[]>('/admin/matches')
+}
+
+export async function fetchAdminMatchReport(eventId: string): Promise<AdminMatchReport> {
+  return request<AdminMatchReport>(`/admin/matches/${encodeURIComponent(eventId)}`)
+}
+
+/** Per-match P/L for one user (GET /admin/users/:id → matchPL). */
+export interface UserMatchPLRow {
+  eventId: string
+  label: string
+  league: string
+  status: string
+  staked: number
+  wonAmount: number
+  net: number
+  openStake: number
+  bets: number
+}
+
+export interface UserMatchPL {
+  matches: UserMatchPLRow[]
+  totals: { staked: number; wonAmount: number; net: number; openStake: number; bets: number }
 }
 
 export async function fetchAdminTransactions(): Promise<WalletTx[]> {
@@ -562,6 +672,10 @@ export interface AdminUserDetail {
   bets: Bet[]
   transactions: WalletTx[]
   exposure: { openStake: number; openBets: number; maxPayout: number; escrowHeld: number }
+  /** Unified bet history (legacy bets + exchange offers + matched pairs), newest first. */
+  betHistory?: UnifiedBetRow[]
+  /** Per-match P/L for this user. */
+  matchPL?: UserMatchPL
 }
 
 export interface AdminEventMarket {

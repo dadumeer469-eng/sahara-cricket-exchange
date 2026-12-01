@@ -173,9 +173,36 @@ const NAV_ITEMS = [
 ]
 
 function BottomNav() {
+  const { user } = useAuth()
+  const items = [...NAV_ITEMS]
+  if (user?.role === 'agent') {
+    items.push({
+      to: '/agent',
+      label: 'Agent',
+      icon: (
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="9" cy="8" r="3.5" />
+          <path d="M2.5 20c1-3 3.5-4.5 6.5-4.5s5.5 1.5 6.5 4.5" />
+          <path d="M16 4.5a3.5 3.5 0 0 1 0 7M17.5 15.5c2 .6 3.5 2 4 4.5" />
+        </svg>
+      ),
+    })
+  }
+  if (user?.role === 'admin') {
+    items.push({
+      to: '/admin',
+      label: 'Admin',
+      icon: (
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 2 4 5.5v5.6c0 5 3.4 8.6 8 10.4 4.6-1.8 8-5.4 8-10.4V5.5L12 2z" />
+          <path d="m8.5 12 2.5 2.5 4.5-5" />
+        </svg>
+      ),
+    })
+  }
   return (
     <nav className="bottomnav" aria-label="Main navigation">
-      {NAV_ITEMS.map((item) => (
+      {items.map((item) => (
         <NavLink
           key={item.to}
           to={item.to}

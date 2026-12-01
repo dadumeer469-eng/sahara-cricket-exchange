@@ -1157,6 +1157,32 @@ export async function fetchAgentReports(period?: string): Promise<AgentPnl[]> {
   return request<AgentPnl[]>(`/admin/reports/agents${q}`)
 }
 
+/** One node of the master-admin downline tree (GET /admin/tree). */
+export interface TreeNode {
+  id: string
+  email: string
+  username: string
+  role: string
+  balance: number
+  creditLimit: number
+  commissionPct: number
+  blocked: boolean
+  children: TreeNode[]
+}
+
+/**
+ * Full downline tree (GET /admin/tree, master admin only). Returns an empty
+ * tree — never throws — when the backend has not shipped the endpoint yet,
+ * so the Hierarchy panel degrades to an empty state instead of breaking.
+ */
+export async function fetchAdminTree(): Promise<{ tree: TreeNode[] }> {
+  try {
+    return await request<{ tree: TreeNode[] }>('/admin/tree')
+  } catch {
+    return { tree: [] }
+  }
+}
+
 export async function manualSettleBet(
   id: string,
   result: 'won' | 'lost' | 'void',

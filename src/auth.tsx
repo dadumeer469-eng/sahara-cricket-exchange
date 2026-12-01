@@ -94,3 +94,10 @@ export function useAuth(): AuthState {
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider')
   return ctx
 }
+
+/** Where each role lands after login (and when it hits a route it may not use). */
+export function homePathForRole(role: string | undefined): string {
+  if (role === 'admin') return '/admin'
+  if (role === 'agent') return '/agent'
+  return '/account'
+}

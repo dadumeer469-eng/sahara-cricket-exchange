@@ -22,6 +22,7 @@ import {
   fetchAdminSettings,
   fetchAdminStats,
   fetchAdminTransactions,
+  fetchAdminTree,
   fetchAdminUserDetail,
   fetchAdminUsers,
   fetchAgentDetail,
@@ -74,6 +75,7 @@ import type {
   SiteSettings,
   StaffMe,
   TopupRequest,
+  TreeNode,
   UnifiedBetRow,
   User,
   WalletTx,
@@ -108,6 +110,7 @@ type SectionId =
   | 'promotions'
   | 'reports'
   | 'settlements'
+  | 'hierarchy'
   | 'settings'
   | 'audit'
 
@@ -126,6 +129,7 @@ const MASTER_SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'promotions', label: 'Promotions' },
   { id: 'reports', label: 'Reports' },
   { id: 'settlements', label: 'Settlements' },
+  { id: 'hierarchy', label: 'Hierarchy' },
   { id: 'settings', label: 'Settings' },
   { id: 'audit', label: 'Audit Log' },
 ]
@@ -1074,6 +1078,33 @@ function AgentDetailDialog({
   )
 }
 
+/* ---------------- Downline hierarchy tree (master only, GET /admin/tree) ---------------- */
+
+function HierarchyTreeNode({ node, depth }: { node: TreeNode; depth: number }) {
+  const label = node.role === 'admin' ? 'Master Admin' : node.role === 'agent' ? 'Agent' : 'Player'
+  return (
+    <li style={{ marginBottom: 8 }}>
+      <div className="card" style={{ margin: 0, marginLeft: depth === 0 ? 0 : undefined, borderLeft: depth === 0 ? '4px solid var(--yellow, #f5c518)' : undefined }}>
+        <strong>{node.username || node.email}</strong>{' '}
+        <Badge variant={node.role === 'admin' ? 'default' : node.role === 'agent' ? 'secondary' : 'outline'}>{label}</Badge>{' '}
+        {node.blocked && <Badge variant="destructive">Blocked</Badge>}
+        <br />
+        <span className="muted small">
+          {node.email} · Balance {fmt(node.balance)}
+          {node.role === 'agent' ? ` · ${node.commissionPct}% commission · Credit limit ${fmt(node.creditLimit)}` : ''}
+        </span>
+      </div>
+      {node.children.length > 0 && (
+        <ul style={{ listStyle: 'none', margin: '8px 0 0', paddingLeft: 18, borderLeft: '2px solid var(--line, #e5e5e5)' }}>
+          {node.children.map((child) => (
+            <HierarchyTreeNode key={child.id} node={child} depth={depth + 1} />
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}
+
 /* ---------------- Main admin panel ---------------- */
 
 export function Admin() {
@@ -1109,6 +1140,7 @@ export function Admin() {
   const [settlements, setSettlements] = useState<Settlement[]>([])
   const [mySettlement, setMySettlement] = useState<Settlement | null>(null)
   const [agentReports, setAgentReports] = useState<AgentPnl[]>([])
+  const [tree, setTree] = useState<TreeNode[]>([])
 
   // Match reports (master only — they carry admin profit/loss per match).
   const [matchReports, setMatchReports] = useState<AdminMatchSummary[] | null>(null)
@@ -1269,13 +1301,16 @@ export function Admin() {
     if (pls) setPlayers(pls)
     if (mr) setMatchReports(mr)
     if (isMaster) {
-      const [pr, st, au, ag, ar, stl] = await Promise.all([
+      const [pr, st, au, ag, ar, stl, tr] = await Promise.all([
         safe(fetchPromotions()),
         safe(fetchAdminSettings()),
         safe(fetchAuditLog(100)),
         safe(fetchAgents()),
         safe(fetchAgentReports()),
         safe(fetchSettlements()),
+        // GET /admin/tree is landing in parallel — safe() + the empty-tree
+        // fallback in fetchAdminTree keep this panel working until it does.
+        safe(fetchAdminTree()),
       ])
       if (pr) setPromos(pr)
       if (st) setSettings(st)
@@ -1283,6 +1318,7 @@ export function Admin() {
       if (ag) setAgentsList(ag)
       if (ar) setAgentReports(ar)
       if (stl) setSettlements(stl)
+      if (tr) setTree(tr.tree)
     } else if (meData) {
       // Agents see only their own settlement — never master settings.
       const mine = await safe(fetchSettlement(meData.id))
@@ -3220,6 +3256,25 @@ export function Admin() {
                       </>
                     )}
                   </>
+                )}
+              </div>
+            )}
+
+            {/* ---------------- Hierarchy ---------------- */}
+            {section === 'hierarchy' && isMaster && (
+              <div>
+                <h2 className="section-title" style={{ marginTop: 0 }}>Downline hierarchy</h2>
+                <p className="muted small">
+                  The whole tree — master admin → agents → players — with balance, commission % and credit limit at each level.
+                </p>
+                {tree.length === 0 ? (
+                  <div className="card muted">No hierarchy data yet — the tree endpoint is still landing, or no agents exist.</div>
+                ) : (
+                  <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                    {tree.map((node) => (
+                      <HierarchyTreeNode key={node.id} node={node} depth={0} />
+                    ))}
+                  </ul>
                 )}
               </div>
             )}

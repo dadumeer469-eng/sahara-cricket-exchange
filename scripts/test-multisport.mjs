@@ -214,7 +214,10 @@ const nzRow = merged.find((r) => r.home === 'New Zealand')
 const nzScore = nzRow ? scoreForRow(nzRow) : null
 check('merged row score is Crex-only (scraped score never drives score UI)', !!nzScore && nzScore.lines[0] === 'NZ 112/5 (16.0 ov) · 5 wkts left', nzScore?.lines[0])
 check('merged row has fresh odds', !!nzRow && (oddsForRow(nzRow)?.length ?? 0) === 2)
-check('merged row passes the listing gate (Crex-live + fresh snapshot + fancy)', !!nzRow && passesLiveGate(nzRow))
+check('merged row passes the listing gate (Crex-live)', !!nzRow && passesLiveGate(nzRow))
+
+const crexOnlyRow = mergeLiveRows([crexNzInd], [])[0]
+check('Crex-live row passes WITHOUT a scraped snapshot (scraper down)', !!crexOnlyRow && passesLiveGate(crexOnlyRow))
 
 const staleRow = mergeLiveRows([], [staleCricket])[0]
 check('stale snapshot: no live odds', oddsForRow(staleRow) === null)

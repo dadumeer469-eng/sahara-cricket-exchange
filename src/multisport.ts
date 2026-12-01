@@ -111,14 +111,17 @@ export function hasFancyRows(item: LiveAllItem | null | undefined): boolean {
 }
 
 /**
- * The one-day listing gate for a merged live row (design-spec §4, F-3):
- * the row's Crex event must be live AND a fresh scraped snapshot with fancy
- * rows must exist for it. Scraped-only rows (no Crex event) never pass.
+ * The listing gate for a merged live row (corrected 2026-12-01, owner:
+ * "jo chal rahi hai wo chalti rahe"): a row passes when its Crex event
+ * is live — regardless of start date, and regardless of whether a fresh
+ * scraped snapshot exists. Listing is NOT the rates gate: scores come
+ * from Crex only (scoreForRow), odds only from a fresh snapshot
+ * (oddsForRow), the market page shows the no-rates banner when the
+ * scraper is down, and bet placement stays fail-closed on the backend.
+ * Scraped-only rows (no Crex event) never pass.
  */
 export function passesLiveGate(row: MergedRow): boolean {
-  if (!row.crexEvent || !row.crexLive) return false
-  if (!row.liveItem || !isFreshLiveItem(row.liveItem)) return false
-  return hasFancyRows(row.liveItem)
+  return Boolean(row.crexEvent && row.crexLive)
 }
 
 /**

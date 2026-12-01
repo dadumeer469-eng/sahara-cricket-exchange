@@ -1,6 +1,6 @@
-// In-Play — cricket ONLY, today ONLY (design-spec §4, F-1/F-3/F-4/F-7).
-// Same listing gate as Home: live rows must be Crex-live with a fresh
-// scraped snapshot + fancy rows; upcoming rows must start today (PKT).
+// In-Play — cricket ONLY, today ONLY for upcoming (design-spec §4, F-1/F-3/F-4/F-7).
+// Same listing gate as Home: live rows must be Crex-live (any start date);
+// upcoming rows must start today (PKT).
 import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'
@@ -50,7 +50,8 @@ export function InPlay() {
   }, [])
 
   // MERGE, don't duplicate: a cricket match in both feeds is one row.
-  // Then the listing gate: Crex-live + fresh scraped snapshot + fancy.
+  // Then the listing gate: Crex-live (any start date) — listing is not
+  // the rates gate, so no fresh snapshot is required to show the match.
   const merged = mergeLiveRows(events, liveAll)
   const liveRows = merged.filter(passesLiveGate)
   const sections = groupMergedRows(liveRows)

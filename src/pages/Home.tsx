@@ -1,10 +1,11 @@
-// Home — cricket ONLY, today ONLY (design-spec §4, F-1/F-3/F-4/F-7).
+// Home — cricket ONLY, today ONLY for upcoming (design-spec §4, F-1/F-3/F-4/F-7).
 //
-// Listing gate: live rows must pass passesLiveGate (Crex-live AND a fresh
-// scraped snapshot with fancy rows); upcoming/finished rows must start on
-// today's PKT date. Live matches always count as "today" (they are playing
-// today even when a multi-day Test started on an earlier date). No other
-// sport is ever listed, and no row gets a LIVE dot except from Crex.
+// Listing gate (corrected 2026-12-01, owner: "jo chal rahi hai wo chalti
+// rahe"): live rows must be Crex-live — any start date, until the match
+// finishes; upcoming/finished rows must start on today's PKT date. Live
+// matches always count as "today" (they are playing today even when a
+// multi-day Test started on an earlier date). No other sport is ever
+// listed, and no row gets a LIVE dot except from Crex.
 import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'

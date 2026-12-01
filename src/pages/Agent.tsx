@@ -147,7 +147,7 @@ function PlayerDetailDialog({ player, onClose }: { player: User | null; onClose:
         <DialogHeader>
           <DialogTitle>{player ? `${player.name || player.email} — player` : 'Player details'}</DialogTitle>
           <DialogDescription>
-            {player ? `${player.email} · All amounts are virtual credits.` : ''}
+            {player ? player.email : ''}
           </DialogDescription>
         </DialogHeader>
         {loading && <Loading />}
@@ -497,7 +497,7 @@ export function Agent() {
       <p className="muted" style={{ margin: '0 2px 12px' }}>
         Signed in as {user.email} · Agent
         {a ? ` · ${a.commissionPct}% commission` : ''}
-        {remainingCredit !== null ? ` · ${fmt(remainingCredit)} remaining credit` : ''}. All amounts are virtual credits.
+        {remainingCredit !== null ? ` · ${fmt(remainingCredit)} remaining credit` : ''}.
       </p>
 
       {error && <ErrorBox message={error} />}

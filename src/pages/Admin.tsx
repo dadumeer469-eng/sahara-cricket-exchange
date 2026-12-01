@@ -646,7 +646,7 @@ function UserDetailDialog({
       <DialogContent className="max-h-[88vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{user ? `${user.name} — details` : 'User details'}</DialogTitle>
-          <DialogDescription>{user?.email ?? ''} · All amounts are virtual credits.</DialogDescription>
+          <DialogDescription>{user?.email ?? ''}</DialogDescription>
         </DialogHeader>
         {loading && <Loading />}
         {err && <ErrorBox message={err} />}
@@ -898,7 +898,7 @@ function AgentDetailDialog({
         <DialogHeader>
           <DialogTitle>{a ? `${a.name} — agent` : 'Agent details'}</DialogTitle>
           <DialogDescription>
-            {a ? `${a.email} · Commission ${a.commissionPct}% · All amounts are virtual credits.` : ''}
+            {a ? `${a.email} · Commission ${a.commissionPct}%` : ''}
           </DialogDescription>
         </DialogHeader>
         {loading && <Loading />}
@@ -1717,7 +1717,7 @@ export function Admin() {
       <NoticeBanner />
       <h1 className="section-title" style={{ marginTop: 4 }}>Admin panel</h1>
       <p className="muted" style={{ margin: '0 2px 12px' }}>
-        Signed in as {user.email} ({isMaster ? 'Master Admin' : `Agent${me ? ` · ${me.commissionPct}% commission · ${me.remainingCredit?.toLocaleString('en-US') ?? '—'} remaining credit` : ''}`}). All amounts are virtual credits.
+        Signed in as {user.email} ({isMaster ? 'Master Admin' : `Agent${me ? ` · ${me.commissionPct}% commission · ${me.remainingCredit?.toLocaleString('en-US') ?? '—'} remaining credit` : ''}`}).
       </p>
 
       {error && <ErrorBox message={error} />}
@@ -2190,7 +2190,7 @@ export function Admin() {
                 <h2 className="section-title" style={{ marginTop: 0 }}>Bets ({filteredBets.length} of {bets.length})</h2>
                 <p className="muted small" style={{ margin: '0 0 8px' }}>
                   Unified list — legacy bets, exchange offers and matched pairs. Fancy rows show market
-                  &lsquo;Fancy&rsquo; and the fancy row name. All amounts are virtual credits.
+                  &lsquo;Fancy&rsquo; and the fancy row name.
                 </p>
                 <Tabs value={betTab} onValueChange={(v) => setBetTab(v as typeof betTab)} className="gap-0">
                   <TabsList aria-label="Bet status filter">
@@ -2351,7 +2351,7 @@ export function Admin() {
                 </h2>
                 <p className="muted small" style={{ margin: '0 0 8px' }}>
                   Admin profit / loss per match, who bet, who won and who lost. Tap a match to expand
-                  it. All amounts are virtual DEMO credits.
+                  it.
                 </p>
                 {!matchReports ? (
                   <div className="admin-note">
@@ -2820,7 +2820,7 @@ export function Admin() {
                 </Tabs>
                 {topups.length === 0 && (
                   <div className="admin-note" style={{ marginTop: 10 }}>
-                    No top-up requests yet — the endpoint may still be deploying. Users request credits from their Account page.
+                    No top-up requests yet. Players cannot request credits — funds are added by an admin.
                   </div>
                 )}
                 {shownTopups.length === 0 && topups.length > 0 && (

@@ -1,6 +1,6 @@
 // API client for the existing Railway backend.
 // Base URL comes from REACT_APP_HOST_API (spec) or VITE_API_BASE.
-// All money on this site is VIRTUAL credits — never real money, never PKR.
+// Amounts on this site are credits.
 export const API_BASE: string =
   (import.meta.env.REACT_APP_HOST_API as string | undefined) ||
   (import.meta.env.VITE_API_BASE as string | undefined) ||
@@ -281,15 +281,8 @@ export async function fetchMe(): Promise<{ user: User }> {
 
 // ---------- Wallet ----------
 
-export async function fetchWallet(): Promise<{ balance: number; currency: string; virtual: boolean }> {
-  return request<{ balance: number; currency: string; virtual: boolean }>('/wallet')
-}
-
-export async function topup(amount: number): Promise<{ balance: number }> {
-  return request<{ balance: number }>('/wallet/topup', {
-    method: 'POST',
-    body: JSON.stringify({ amount }),
-  })
+export async function fetchWallet(): Promise<{ balance: number; currency: string }> {
+  return request<{ balance: number; currency: string }>('/wallet')
 }
 
 export async function fetchTransactions(): Promise<WalletTx[]> {
@@ -511,8 +504,7 @@ export interface AdminMatchReport {
   losers: MatchReportUserRow[]
   users: MatchReportUserRow[]
   bets: UnifiedBetRow[]
-  currency: 'DEMO'
-  virtual: boolean
+  currency: string
 }
 
 export async function fetchAdminMatches(): Promise<AdminMatchSummary[]> {
@@ -834,13 +826,6 @@ export async function rejectTopupRequest(id: string, note?: string): Promise<{ r
     `/admin/topup-requests/${encodeURIComponent(id)}/reject`,
     { method: 'POST', body: JSON.stringify({ note: note ?? '' }) },
   )
-}
-
-export async function requestTopup(amount: number): Promise<{ request: TopupRequest }> {
-  return request<{ request: TopupRequest }>('/wallet/topup-request', {
-    method: 'POST',
-    body: JSON.stringify({ amount }),
-  })
 }
 
 export async function fetchPromotions(): Promise<Promotion[]> {

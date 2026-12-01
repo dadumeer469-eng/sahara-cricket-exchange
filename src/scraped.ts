@@ -36,6 +36,10 @@ export interface ScrapedFancyRow {
   result: string | null
   suspended?: boolean
   ballRunning?: boolean
+  /** Per-row stake-limit detail VERBATIM from the reference site
+   * (scraper v1.2.6, owner 1 Dec 06:04), e.g. "Min/Max 1.00 / 1563.00".
+   * Null when the page shows none — never invented. */
+  minMax?: string | null
 }
 
 export interface ScrapedScoreSide {
@@ -230,6 +234,8 @@ export interface FancyDisplayRow {
   category: FancyCat
   suspended: boolean
   ballRunning: boolean
+  /** Verbatim Min/Max detail from the snapshot (null when absent). */
+  minMax: string | null
 }
 
 /** Same categories the model markets use, by name — "20 Over ADKR" -> Over. */
@@ -272,6 +278,7 @@ export function scrapedFancyRows(data: ScrapedData | null | undefined): FancyDis
       category: fancyCategoryForName(row.name),
       suspended: row.suspended === true,
       ballRunning: row.ballRunning === true,
+      minMax: typeof row.minMax === 'string' ? row.minMax : null,
     })
   }
   return out

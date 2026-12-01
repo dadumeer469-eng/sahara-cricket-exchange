@@ -225,5 +225,34 @@ check('stale snapshot: no live score', scoreForRow(staleRow) === null)
 check('scraped-only row never passes the listing gate (no Crex event)', passesLiveGate(staleRow) === false)
 check('scraped-only row is NOT Crex-live', staleRow.crexLive === false)
 
+// Owner 1 Dec 06:05/06:06 — a synthetic (scraper-derived) event that
+// slipped into the events feed must never earn a LIVE badge or a live
+// listing, even though it carries status 'live' and a fresh snapshot.
+const syntheticEvent = {
+  ...crexNzInd,
+  id: 'scraped-mumbai-vs-warriorz-women',
+  home: 'Mumbai',
+  away: 'Warriorz Women',
+  status: 'live',
+  live: true,
+  synthetic: true,
+}
+const syntheticScraped = {
+  matchKey: 'mumbai-vs-warriorz-women',
+  home: 'Mumbai',
+  away: 'Warriorz Women',
+  title: null,
+  sport: 'cricket',
+  league: null,
+  venue: null,
+  receivedAt: new Date().toISOString(),
+  ageSec: 5,
+  matchOdds: null,
+  data: null,
+}
+const syntheticRows = mergeLiveRows([syntheticEvent], [syntheticScraped])
+check('synthetic event is NOT treated as Crex-live', syntheticRows[0].crexLive === false)
+check('synthetic row never passes the listing gate', passesLiveGate(syntheticRows[0]) === false)
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed === 0 ? 0 : 1)

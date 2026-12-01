@@ -898,6 +898,16 @@ input, select { font: inherit; }
   color: #fff; font-size: 15px; font-weight: 800; letter-spacing: 0.2px;
 }
 
+/* Small state tag beside a team/fancy name when a row that CARRIES prices
+ * is suspended / ball-running (owner 1 Dec 06:02): the numbers stay
+ * visible in the dimmed cells, the tag states why betting is off. */
+.suspend-tag {
+  display: inline-block; margin-left: 6px; padding: 1px 6px;
+  border-radius: 999px; background: #334155; color: #fff;
+  font-size: 10px; font-weight: 800; letter-spacing: 0.3px;
+  vertical-align: middle; white-space: nowrap;
+}
+
 /* ---------- P/L sub-rows (§7.1) ---------- */
 .pl-row td {
   height: 22px; background: var(--surface);

@@ -10,7 +10,9 @@ interface MatchRowProps {
 }
 
 export function MatchRow({ event, pinned, onTogglePin }: MatchRowProps) {
-  const isLive = event.live || event.status === 'live'
+  // Crex-live ONLY (owner 1 Dec 06:05): a synthetic/scraped-only event
+  // must never show a live dot or the LIVE label.
+  const isLive = !event.synthetic && (event.live || event.status === 'live')
   // Crex score only — formatScore cannot read the Crex object shape.
   const scoreLines = crexScoreLines(event)
   const score = scoreLines.join('  •  ')

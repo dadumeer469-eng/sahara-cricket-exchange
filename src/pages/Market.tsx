@@ -109,8 +109,9 @@ export function Market() {
       ])
       setEvent(ev)
       // Scraped data only ever describes a live match — never apply it to an
-      // upcoming/finished event that happens to share the same team names.
-      const live = ev.live || ev.status === 'live'
+      // upcoming/finished event that happens to share the same team names,
+      // and never to a synthetic/scraped-only event (owner 1 Dec 06:05).
+      const live = !ev.synthetic && (ev.live || ev.status === 'live')
       const picked = live ? pickScrapedSnapshot(snaps, ev.home, ev.away) : null
       applySnapshot(picked)
       if (picked) lastWsReceivedAt.current = picked.receivedAt
@@ -156,7 +157,7 @@ export function Market() {
   // newer ones are applied, and only while the event is live (same rule
   // as the poll path). The server-stamped ageSec is used as-is.
   useEffect(() => {
-    if (!event || !(event.live || event.status === 'live')) return
+    if (!event || event.synthetic || !(event.live || event.status === 'live')) return
     const snap = pickScrapedSnapshot(liveSnapshots, event.home, event.away)
     if (snap && snap.receivedAt > lastWsReceivedAt.current) {
       lastWsReceivedAt.current = snap.receivedAt
@@ -323,7 +324,9 @@ export function Market() {
     )
   }
 
-  const isLive = event.live || event.status === 'live'
+  // Crex-live ONLY (owner 1 Dec 06:05): a synthetic/scraped-only event
+  // must never earn the live badge or live-rate application.
+  const isLive = !event.synthetic && (event.live || event.status === 'live')
   const sData = scraped?.data ?? null
   const liveRatesAvailable = isFreshSnapshot(scraped)
   const effectiveAgeSec = scraped

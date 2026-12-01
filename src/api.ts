@@ -132,6 +132,11 @@ export interface CricketEvent {
   markets: Market[]
   real: boolean
   live: boolean
+  /** Backend no longer creates these (removed 1 Dec 2026, owner
+   * 06:05/06:06 — scraped-only rows never earn a listing or a live
+   * mark). The field stays so every live check can exclude a stray
+   * synthetic event if one ever slips through again. */
+  synthetic?: boolean
   score?: ScoreInnings[] | string | CrexScoreObject | null
   statusText?: string
   matchFormat?: string

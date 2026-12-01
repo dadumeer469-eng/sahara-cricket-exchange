@@ -139,7 +139,7 @@ export function mergeLiveRows(
   const rows: MergedRow[] = []
   const usedCrex = new Set<string>()
   const crexLive = (Array.isArray(crexEvents) ? crexEvents : []).filter(
-    (e) => e && (e.live || e.status === 'live'),
+    (e) => e && !e.synthetic && (e.live || e.status === 'live'),
   )
   const items = (Array.isArray(liveItems) ? liveItems : []).filter(
     (i) => i && typeof i === 'object' && normaliseSport(i.sport) === 'cricket',

@@ -47,7 +47,9 @@ export interface SlipRequest {
    * (the backend validates by name) — see Market.tsx.
    */
   rowIndex?: number
-  /** What the slip header shows; for overlay-named rows this is "Fancy N". */
+  /** What the slip header shows; for overlay-named rows this is empty and
+   * BetSlipSheet falls back to the generic "Fancy market" title — never a
+   * positional "Fancy N" label (owner 1 Dec 06:04). */
   displayName?: string
 }
 
@@ -189,13 +191,20 @@ export function ScrapedMarketView({
       // non-suspended row is tappable and opens the slip, which states
       // plainly that bookmaker betting is not available yet instead of
       // sending a doomed request. A priced row must never look greyed-out.
+      // Suspended / ball-running rows (owner 1 Dec 06:02) still SHOW
+      // their prices — dimmed, never tappable — the number is displayed,
+      // the bet is blocked.
+      const bookmakerOff = row.suspended || row.ballRunning
       return (
         <button
           type="button"
-          className={`odds-cell${side === 'lay' ? ' lay' : ''}`}
+          className={`odds-cell${side === 'lay' ? ' lay' : ''}${bookmakerOff ? ' suspended' : ''}`}
+          disabled={bookmakerOff || noPrice}
+          aria-disabled={bookmakerOff || noPrice}
           aria-label={`Bookmaker ${row.team} ${side === 'back' ? 'Back' : 'Lay'} ${price ?? ''}`}
           onClick={() =>
             price !== null &&
+            !bookmakerOff &&
             onOpenSlip({
               marketName: 'Bookmaker',
               selection: row.team,
@@ -228,7 +237,9 @@ export function ScrapedMarketView({
         }
       >
         <span className="price">{stale || noPrice ? '—' : price}</span>
-        {!off && <span className="amount">{stale ? '' : (amount ?? '')}</span>}
+        {/* Amounts show even on suspended / ball-running rows (owner
+            1 Dec 06:02): the number is displayed, the bet is blocked. */}
+        <span className="amount">{stale ? '' : (amount ?? '')}</span>
       </button>
     )
   }
@@ -309,11 +320,22 @@ export function ScrapedMarketView({
           <tbody>
             {displayOdds.map((row) => {
               const off = row.suspended || row.ballRunning
+              // Owner 1 Dec 06:02 — display and bettability are separate:
+              // a suspended / ball-running row that CARRIES prices shows
+              // them (dimmed, never tappable) with a state tag beside the
+              // team name. Only a row with NO prices at all renders as
+              // the spanning Suspend / Ball Running cell.
+              const hasPrices = row.backPrice !== null || row.layPrice !== null
               return (
                 <Fragment key={row.team}>
                   <tr>
-                    <td className="team-cell">{row.team}</td>
-                    {off ? (
+                    <td className="team-cell">
+                      {row.team}
+                      {off && hasPrices && (
+                        <span className="suspend-tag">{suspendLabel(row.ballRunning, false)}</span>
+                      )}
+                    </td>
+                    {off && !hasPrices ? (
                       <td colSpan={2} className="suspend-cell" aria-disabled="true">
                         <span className="suspend-label">{suspendLabel(row.ballRunning, false)}</span>
                       </td>
@@ -379,11 +401,19 @@ export function ScrapedMarketView({
                 // A row with no prices and no suspend state must never
                 // render as a greyed-out row with no state label: say so.
                 const noPrices = row.backPrice === null && row.layPrice === null
+                // Owner 1 Dec 06:02: priced suspended / ball-running rows
+                // show their prices (dimmed, never tappable) with a state
+                // tag; only price-less rows get the spanning label cell.
                 return (
                   <Fragment key={row.team}>
                     <tr>
-                      <td className="team-cell">{row.team}</td>
-                      {off ? (
+                      <td className="team-cell">
+                        {row.team}
+                        {off && !noPrices && (
+                          <span className="suspend-tag">{suspendLabel(row.ballRunning, false)}</span>
+                        )}
+                      </td>
+                      {off && noPrices ? (
                         <td colSpan={2} className="suspend-cell" aria-disabled="true">
                           <span className="suspend-label">{suspendLabel(row.ballRunning, false)}</span>
                         </td>
@@ -532,6 +562,12 @@ function FancyRow({
   const noPrice = m.no?.price ?? null
   const yesPrice = m.yes?.price ?? null
   const label = fancyDisplayName(m)
+  // Owner 1 Dec 06:02 — display and bettability are separate: a
+  // suspended / ball-running row that CARRIES prices shows them (dimmed,
+  // never tappable) with a state tag; only a price-less row renders as
+  // the spanning Ball Running cell. Owner 1 Dec 06:04: the Min/Max
+  // detail renders VERBATIM from the snapshot, never invented.
+  const hasPrices = noPrice !== null || yesPrice !== null
   // The slip identity is the ROW INDEX (plus side) — never the name: the
   // live feed names every row "Ball Running". The payload still sends the
   // raw name (the backend validates by name); the slip header shows the
@@ -548,10 +584,14 @@ function FancyRow({
     <div className="fancy-row">
       <div className="fancy-name">
         {label}
+        {off && hasPrices && (
+          <span className="suspend-tag">{suspendLabel(m.ballRunning, true)}</span>
+        )}
+        {m.minMax && <span className="line">{m.minMax}</span>}
         {m.line !== undefined && <span className="line">Line {m.line}</span>}
         {m.settled && m.result && <span className="line result">Result: {m.result}</span>}
       </div>
-      {off ? (
+      {off && !hasPrices ? (
         <div className="fancy-suspend" aria-disabled="true">
           <span className="suspend-label">{suspendLabel(m.ballRunning, true)}</span>
         </div>

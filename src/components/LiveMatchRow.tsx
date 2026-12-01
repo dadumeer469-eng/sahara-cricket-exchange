@@ -47,17 +47,25 @@ export function LiveMatchRow({ row, pinned, onTogglePin }: LiveMatchRowProps) {
         </div>
         {odds ? (
           <div className="live-row-odds" aria-label="Match Odds">
-            {odds.slice(0, 3).map((sel) => (
-              <span className="odds-mini" key={sel.team}>
-                <span className="odds-mini-team">{sel.team}</span>
-                <span className={`odds-mini-cell back${sel.suspended ? ' suspended' : ''}`}>
-                  {sel.suspended ? 'Suspend' : sel.back?.price ?? '—'}
+            {odds.slice(0, 3).map((sel) => {
+              // Owner 1 Dec 06:02 — display and bettability are separate:
+              // a suspended / ball-running selection that CARRIES a price
+              // shows it (dimmed grey cell); only a price-less selection
+              // reads "Suspend" / "Ball Running".
+              const off = sel.suspended || sel.ballRunning === true
+              const offLabel = sel.ballRunning === true ? 'Ball Running' : 'Suspend'
+              return (
+                <span className="odds-mini" key={sel.team}>
+                  <span className="odds-mini-team">{sel.team}</span>
+                  <span className={`odds-mini-cell back${off ? ' suspended' : ''}`}>
+                    {sel.back?.price ?? (off ? offLabel : '—')}
+                  </span>
+                  <span className={`odds-mini-cell lay${off ? ' suspended' : ''}`}>
+                    {sel.lay?.price ?? (off ? offLabel : '—')}
+                  </span>
                 </span>
-                <span className={`odds-mini-cell lay${sel.suspended ? ' suspended' : ''}`}>
-                  {sel.suspended ? 'Suspend' : sel.lay?.price ?? '—'}
-                </span>
-              </span>
-            ))}
+              )
+            })}
           </div>
         ) : stale ? (
           <div className="match-meta">Live rates not available right now.</div>

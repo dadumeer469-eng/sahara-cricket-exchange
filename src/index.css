@@ -99,6 +99,11 @@
 
 html, body, #root { height: 100%; }
 
+/* No sideways scroll on phones, ever: a stray wide element must not let
+   the whole page slide sideways. `clip` (unlike `hidden`) does not create
+   a scroll container, so the sticky top bar keeps working. */
+html, body { overflow-x: clip; }
+
 body {
   margin: 0;
   background: var(--navy-900);
@@ -1514,9 +1519,12 @@ input, select { font: inherit; }
    the yellow bar over one line — restore the compact spacing here.
    This block sits last so it wins over the rules above. */
 @media (max-width: 420px) {
-  .topbar { padding: 6px 8px; gap: 6px; }
-  .topbar-bets { padding: 10px; font-size: 14px; }
-  .topbar-right { gap: 5px; }
+  .topbar { padding: 6px 6px; gap: 5px; }
+  .topbar-logo-word { font-size: 17px; }
+  .topbar-bets { padding: 6px 8px; font-size: 12.5px; }
+  .topbar-right { gap: 4px; }
+  .topbar-exposure { font-size: 11px; }
+  .topbar-exposure strong { font-size: 12.5px; }
   /* Score-card ball zone: give the balls room on the narrowest screens
      by letting the flag shrink slightly. */
   .score-card .sc-flag { width: 40px; height: 40px; }

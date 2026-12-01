@@ -25,6 +25,7 @@ import {
 import type { CricketEvent } from '../api'
 import { useAuth } from '../auth'
 import { useLiveRates } from '../hooks/useLiveRates'
+import type { LiveScoreUpdate } from '../hooks/useLiveRates'
 import { LiveSyncBadge } from '../components/LiveSyncBadge'
 import { NoticeBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings } from '../components/Layout'
 import { MarketSkeleton } from '../components/loading-skeletons'
@@ -59,10 +60,39 @@ export function Market() {
 
   // Live push (WebSocket): snapshots arrive in ~1s instead of waiting
   // for the 30s poll. The poll below stays as the fallback.
-  const { status: liveStatus, snapshots: liveSnapshots } = useLiveRates()
+  const { status: liveStatus, snapshots: liveSnapshots, scores: liveScores } = useLiveRates()
   // Newest receivedAt applied from either source, so a re-delivered
   // snapshot never overwrites a newer one.
   const lastWsReceivedAt = useRef<string>('')
+  // Last WS score update for this event (a new ball/run/wicket the Crex
+  // poll just saw) + when it was applied, client clock. A 30s-poll fetch
+  // that STARTED before the WS update may resolve after it — merging the
+  // stored update on top keeps the newer score; a fetch that started
+  // after the update already carries it, so no merge is needed.
+  const lastScoreRef = useRef<LiveScoreUpdate | null>(null)
+  const lastScoreAppliedAt = useRef<number>(0)
+  // Server timestamp of the last applied score update — the loop guard:
+  // applying an update creates a new event object, so without this the
+  // effect below would re-apply the same update forever.
+  const lastScoreUpdatedAt = useRef<string>('')
+
+  // Merge a WS score update onto a fetched event (ScoreCard fields only;
+  // markets/odds are untouched — they come from the scraper snapshots).
+  const applyScoreUpdate = useCallback((ev: CricketEvent, u: LiveScoreUpdate): CricketEvent => ({
+    ...ev,
+    status: u.status,
+    live: u.status === 'live',
+    score: u.score ?? ev.score,
+    statusText: u.statusText ?? ev.statusText,
+    innings: u.innings ?? ev.innings,
+    liveDetail: u.liveDetail ?? ev.liveDetail,
+    crr: u.crr ?? ev.crr,
+    target: u.target ?? ev.target,
+    needsRuns: u.needsRuns ?? ev.needsRuns,
+    dayNumber: u.dayNumber ?? ev.dayNumber,
+    inningsLabel: u.inningsLabel ?? ev.inningsLabel,
+    overNumber: u.overNumber ?? ev.overNumber,
+  }), [])
   // Staleness clock: server ageSec at apply time + client elapsed time.
   // (The server clock runs behind the client clock, so ageSec must NOT be
   // recomputed from receivedAt — the server-stamped ageSec is the truth.)
@@ -101,13 +131,22 @@ export function Market() {
 
   const load = useCallback(async () => {
     if (!eventId) return
+    // Client timestamp: a WS score update applied after this instant is
+    // newer than anything this fetch can return (see applyScoreUpdate).
+    const fetchStartedAt = Date.now()
     try {
       const [ev, snaps] = await Promise.all([
         fetchEvent(eventId),
         // A scraped-endpoint failure must never break the market page.
         fetchScrapedRates().catch(() => []),
       ])
-      setEvent(ev)
+      // Newest-wins: a WS score that landed after this fetch started is
+      // newer than the fetched event — keep it on top.
+      const fresh = lastScoreRef.current && lastScoreRef.current.eventId === eventId
+        && lastScoreAppliedAt.current > fetchStartedAt
+        ? applyScoreUpdate(ev, lastScoreRef.current)
+        : ev
+      setEvent(fresh)
       // Scraped data only ever describes a live match — never apply it to an
       // upcoming/finished event that happens to share the same team names,
       // and never to a synthetic/scraped-only event (owner 1 Dec 06:05).
@@ -121,7 +160,7 @@ export function Market() {
     } finally {
       setLoaded(true)
     }
-  }, [eventId, applySnapshot])
+  }, [eventId, applySnapshot, applyScoreUpdate])
 
   useAutoRefresh(load)
 
@@ -143,6 +182,9 @@ export function Market() {
     setSlipDone(null)
     setPositions(null)
     lastWsReceivedAt.current = ''
+    lastScoreRef.current = null
+    lastScoreAppliedAt.current = 0
+    lastScoreUpdatedAt.current = ''
     load()
     // `load` is intentionally not a dep: this runs on eventId change only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -164,6 +206,26 @@ export function Market() {
       applySnapshot(snap)
     }
   }, [liveSnapshots, event, applySnapshot])
+
+  // Apply pushed live-score updates (WS 'score') for this event as soon
+  // as they arrive — a new ball/run/wicket the Crex poll just saw. The
+  // ScoreCard re-renders from the merged event state in ~1 s; the 30s
+  // poll stays as the fallback, and load() merges the stored update on
+  // top of any fetch that started before it (newest-wins). The update is
+  // recorded even while the event is still loading, so the later fetch
+  // merges it; the updatedAt guard stops the effect re-applying the same
+  // update after its own setEvent creates a new event object.
+  useEffect(() => {
+    if (!eventId) return
+    const update = liveScores[eventId]
+    if (!update || update.eventId !== eventId) return
+    if (update.status !== 'live' && update.status !== 'finished') return
+    if (update.updatedAt === lastScoreUpdatedAt.current) return
+    lastScoreRef.current = update
+    lastScoreUpdatedAt.current = update.updatedAt
+    lastScoreAppliedAt.current = Date.now()
+    setEvent((prev) => (prev && prev.id === eventId ? applyScoreUpdate(prev, update) : prev))
+  }, [liveScores, eventId, applyScoreUpdate])
 
   // Mirror-rule staleness timer: drop the snapshot once its effective age
   // passes 60s, so a dead feed hides prices within ~1s of going stale
@@ -401,12 +463,6 @@ export function Market() {
       {liveRatesAvailable && (
         <ScrapedMarketView
           data={sData}
-          home={event.home}
-          away={event.away}
-          league={event.league}
-          venue={event.venue}
-          matchFormat={event.matchFormat}
-          statusText={event.statusText}
           marketOpen={event.status !== 'finished'}
           maintenanceMode={maintenanceMode}
           stale={false}

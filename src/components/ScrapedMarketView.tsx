@@ -17,7 +17,6 @@
 //   - fancy No/Yes cells are BETTABLE (F-6): they open the slip with
 //     market 'Fancy', side no/yes, odds = the scraped price.
 import { Fragment, useState } from 'react'
-import { formatLeagueName } from '../api'
 import {
   ballClass,
   fancyDisplayName,
@@ -58,12 +57,6 @@ interface ScrapedMarketViewProps {
   /** Fresh snapshot data. The view renders ONLY when the snapshot is fresh
    * (Market.tsx gates on it) — never an all-dash table (bug 1). */
   data: ScrapedData | null
-  home: string
-  away: string
-  league?: string | null
-  venue?: string | null
-  matchFormat?: string | null
-  statusText?: string | null
   marketOpen: boolean
   maintenanceMode: boolean
   /** True when no FRESH snapshot exists — prices render as "—". */
@@ -91,12 +84,6 @@ function suspendLabel(ballRunning: boolean, isFancy: boolean): string {
 
 export function ScrapedMarketView({
   data,
-  home,
-  away,
-  league,
-  venue,
-  matchFormat,
-  statusText,
   marketOpen,
   maintenanceMode,
   stale,
@@ -128,9 +115,9 @@ export function ScrapedMarketView({
   // odds table renders ONLY scraped selections; when the fresh snapshot
   // carries no Match Odds selections, the empty-state note shows instead.
   const displayOdds: OddsRow[] = oddsSelections
-  // (No "Match Odds" pill / Matched row: the owner's final design
-  // reference shows the table standing alone. The matched total is real
-  // scraper data and stays in the snapshot — it is simply not displayed.)
+  // The reference market page carries an orange "Match Odds" pill above
+  // the table, and the Matched row doubles as the Back/Lay header row
+  // (no separate thead). The matched total is a verbatim scraper string.
   const bookmakerRows: OddsRow[] = (sBook?.selections ?? []).map((s) => ({
     team: s.team,
     backPrice: s.back?.price ?? null,
@@ -156,11 +143,9 @@ export function ScrapedMarketView({
   const plFor = (market: string, selection: string): number | null =>
     findIfWins(positions ?? null, eventId, market, selection)
 
-  // The ScoreCard owns start times (in PKT) — a Crex "Starts … UTC"
-  // sentence here would contradict it, so it is not repeated. Other
-  // status text (e.g. "Match Stopped" on a live match) still shows.
-  const statusLine =
-    statusText && !statusText.startsWith('Starts ') ? statusText : ''
+  // The ScoreCard owns start times (in PKT) and status text (e.g.
+  // "Match Stopped" on a live match) — the ScoreCard is the page header;
+  // the reference market page has no redundant title above it.
 
   const renderPlRow = (market: string, team: string, cream: boolean) => {
     if (!positions) return null
@@ -247,18 +232,6 @@ export function ScrapedMarketView({
 
   return (
     <div className="market-canvas">
-      <div className="market-head">
-        <h1>
-          {home} vs {away}
-        </h1>
-        <div className="meta">
-          {league ? `${formatLeagueName(league)} · ` : ''}
-          {matchFormat ? `${matchFormat} · ` : ''}
-          {statusLine}
-          {venue ? ` · ${venue}` : ''}
-        </div>
-      </div>
-
       {/* ---- Win-% bar + ball-by-ball chips [SCRAPER] — hidden when stale ---- */}
       {!stale && (data?.winProbability?.length ?? 0) > 0 && (
         <div className="winprob">
@@ -302,11 +275,15 @@ export function ScrapedMarketView({
         </div>
       )}
 
-      {/* ---- Match Odds: Matched total above the table, exactly as the
-           reference ladder shows it (verbatim scraper string, never
-           reformatted; omitted when the snapshot carries none) ---- */}
-      {sOdds?.matched && (
-        <div className="matched-row">
+      {/* ---- Match Odds: orange pill + Matched row doubling as the
+           Back/Lay header row, exactly as the reference ladder shows it
+           (verbatim scraper string, never reformatted; the Matched value
+           is omitted when the snapshot carries none) ---- */}
+      <div className="odds-pill-row">
+        <span className="odds-pill">Match Odds</span>
+      </div>
+      <div className="matched-row" role="row">
+        <span className="matched-cell">
           <span className="matched-label">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
               <rect x="3" y="12" width="4" height="9" rx="1" />
@@ -315,9 +292,11 @@ export function ScrapedMarketView({
             </svg>
             Matched
           </span>
-          <strong>{sOdds.matched}</strong>
-        </div>
-      )}
+          {sOdds?.matched && <strong>{sOdds.matched}</strong>}
+        </span>
+        <span className="matched-colhead">Back</span>
+        <span className="matched-colhead">Lay</span>
+      </div>
       {displayOdds.length > 0 ? (
         <table className="odds-table" aria-label="Match Odds">
           <colgroup>
@@ -325,13 +304,6 @@ export function ScrapedMarketView({
             <col className="col-price" />
             <col className="col-price" />
           </colgroup>
-          <thead>
-            <tr>
-              <th className="team-h">Selection</th>
-              <th className="back-h">Back</th>
-              <th className="lay-h">Lay</th>
-            </tr>
-          </thead>
           <tbody>
             {displayOdds.map((row) => {
               const off = row.suspended || row.ballRunning
@@ -474,8 +446,15 @@ export function ScrapedMarketView({
             className={`fancy-main-tab fancy-tab${mainTab === 'fancy' ? ' active' : ''}`}
             onClick={() => setMainTab('fancy')}
           >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
             Fancy Bet
           </button>
+          <span className="fancy-info" aria-hidden="true">
+            ⓘ
+          </span>
           <button
             type="button"
             className={`fancy-main-tab premium-tab${mainTab === 'premium' ? ' active' : ''}`}
@@ -483,9 +462,6 @@ export function ScrapedMarketView({
           >
             Premium Cricket
           </button>
-          <span className="fancy-info" aria-hidden="true">
-            ⓘ
-          </span>
         </div>
 
         {mainTab === 'fancy' ? (

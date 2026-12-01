@@ -2,6 +2,12 @@
 // the same WebSocket live push as the Market page, so suspend/stale flips
 // land in ~1s instead of on the next 30s poll.
 //
+// 1 Dec 2026 redesign: the same feed now carries WS 'score' messages
+// (server/livePush.js broadcastScore — Crex score/wickets/balls). The
+// lists merge those into their Crex events too, so a wicket or a run
+// shows on Home / In-Play the moment it shows on the Market page — the
+// 30s poll stays only as fallback/catch-up, never the primary path.
+//
 // Staleness is judged on EFFECTIVE age: the server-stamped ageSec at
 // receipt time + client elapsed time since receipt. (The server clock runs
 // behind the client clock, so ageSec must never be recomputed from
@@ -9,10 +15,13 @@
 // list until the next poll re-validates them.
 import { useEffect, useRef } from 'react'
 import { useLiveRates } from './useLiveRates'
+import type { LiveScoreUpdate } from './useLiveRates'
 import type { ScrapedSnapshot } from '../scraped'
+import type { CricketEvent } from '../api'
 import type { LiveAllItem } from '../multisport'
 
 type SetLiveAll = React.Dispatch<React.SetStateAction<LiveAllItem[]>>
+type SetEvents = React.Dispatch<React.SetStateAction<CricketEvent[]>>
 
 function snapshotToItem(snap: ScrapedSnapshot, prevSport?: string): LiveAllItem {
   return {
@@ -30,9 +39,16 @@ function snapshotToItem(snap: ScrapedSnapshot, prevSport?: string): LiveAllItem 
   }
 }
 
-export function useLiveList(liveAll: LiveAllItem[], setLiveAll: SetLiveAll): void {
-  const { snapshots } = useLiveRates()
+export function useLiveList(
+  liveAll: LiveAllItem[],
+  setLiveAll: SetLiveAll,
+  setEvents?: SetEvents,
+): void {
+  const { snapshots, scores } = useLiveRates()
   const receiptRef = useRef(new Map<string, { at: number; ageSec: number; receivedAt: string }>())
+  // Last WS score update applied per event — an older (replayed) score
+  // message must never overwrite a newer one (same guard as Market.tsx).
+  const lastScoreRef = useRef(new Map<string, string>())
 
   // Track receipt times for REST-loaded items (refresh when a newer
   // receivedAt arrives for the same match).
@@ -63,6 +79,39 @@ export function useLiveList(liveAll: LiveAllItem[], setLiveAll: SetLiveAll): voi
       return next
     })
   }, [snapshots, setLiveAll])
+
+  // Merge pushed WS score updates into the Crex events (score, wickets,
+  // balls, batsmen, CRR, target) — score fields only, never odds.
+  useEffect(() => {
+    if (!setEvents || Object.keys(scores).length === 0) return
+    setEvents((prev) => {
+      let next = prev
+      for (const [eventId, upd] of Object.entries(scores) as [string, LiveScoreUpdate][]) {
+        const last = lastScoreRef.current.get(eventId)
+        if (last && upd.updatedAt <= last) continue
+        const idx = next.findIndex((e) => e.id === eventId)
+        if (idx < 0) continue
+        lastScoreRef.current.set(eventId, upd.updatedAt)
+        const cur = next[idx]
+        const merged: CricketEvent = {
+          ...cur,
+          status: upd.status,
+          ...(upd.score !== undefined ? { score: upd.score } : {}),
+          ...(upd.statusText !== undefined ? { statusText: upd.statusText ?? undefined } : {}),
+          ...(upd.innings !== undefined ? { innings: upd.innings } : {}),
+          ...(upd.liveDetail !== undefined ? { liveDetail: upd.liveDetail } : {}),
+          ...(upd.crr !== undefined ? { crr: upd.crr } : {}),
+          ...(upd.target !== undefined ? { target: upd.target } : {}),
+          ...(upd.needsRuns !== undefined ? { needsRuns: upd.needsRuns } : {}),
+          ...(upd.dayNumber !== undefined ? { dayNumber: upd.dayNumber } : {}),
+          ...(upd.inningsLabel !== undefined ? { inningsLabel: upd.inningsLabel } : {}),
+          ...(upd.overNumber !== undefined ? { overNumber: upd.overNumber } : {}),
+        }
+        next = next.map((e, j) => (j === idx ? merged : e))
+      }
+      return next
+    })
+  }, [scores, setEvents])
 
   // Staleness timer: drop items whose effective age passes 60s.
   useEffect(() => {

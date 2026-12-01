@@ -165,13 +165,65 @@ function fmtDate(iso: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('en-GB')
 }
 
-/** A failed new endpoint must never break the panel — return null instead. */
-async function safe<T>(p: Promise<T>): Promise<T | null> {
+/** A hung endpoint must never hold a section hostage: give up after 12s
+ * (admin endpoints now answer in ~1–2s) and let the section show its own
+ * Retry instead of spinning forever. The late response is ignored. */
+const SECTION_TIMEOUT_MS = 12000
+
+/** Shape guard (1 Dec 2026): an admin endpoint has returned an error
+ * OBJECT with HTTP 200 where the panel expects an ARRAY. Feeding that
+ * object straight into a setter crashed the WHOLE panel (topups.filter
+ * on an object = blank page). An unexpected shape is a failed section
+ * (Retry), never a crash. */
+function asArray<T>(v: T[] | object | null | undefined, label: string): T[] {
+  if (Array.isArray(v)) return v as T[]
+  throw new Error(`${label}: expected an array, got ${v === null ? 'null' : typeof v}`)
+}
+async function safeTimeout<T>(p: Promise<T>, ms = SECTION_TIMEOUT_MS): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    return await p
+    return await Promise.race([
+      p,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ms)
+      }),
+    ])
   } catch {
     return null
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
   }
+}
+
+/** Per-section status line (1 Dec 2026, owner complaint: panel stuck on
+ * loading for 30 min) — the panel never shows one global spinner. Each
+ * section reports its own state: a loading line while its data is still
+ * coming, an honest error + Retry after a failure. Renders nothing once
+ * the section has data (a slow refresh never flickers the panel). */
+function SectionStatus({ label, pending, failed, onRetry }: {
+  label: string
+  pending: boolean
+  failed: boolean
+  onRetry: () => void
+}) {
+  if (pending) {
+    return (
+      <div className="card muted" role="status" aria-live="polite">
+        Loading {label}…
+      </div>
+    )
+  }
+  if (failed) {
+    return (
+      <div className="card" role="alert">
+        <span className="muted">Could not load {label}. </span>
+        <button type="button" className="admin-nav-btn" onClick={onRetry}>
+          Retry
+        </button>
+      </div>
+    )
+  }
+  return null
 }
 
 function isOpenBet(b: { status: string }): boolean {
@@ -1141,7 +1193,14 @@ export function Admin() {
   const [error, setError] = useState<string | null>(null)
   const [actionMsg, setActionMsg] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [loaded, setLoaded] = useState(false)
+  // Per-section load state (1 Dec 2026 — NO global spinner anymore):
+  // how many fetches are still in flight per section, and which sections
+  // failed (error/timeout) with no data yet. The shell renders the moment
+  // the user is known; each section fills in — or fails — on its own.
+  const [pendingCounts, setPendingCounts] = useState<Partial<Record<SectionId, number>>>({})
+  const [failedSections, setFailedSections] = useState<ReadonlySet<SectionId>>(new Set())
+  const loadGenRef = useRef(0)
+  const failedRef = useRef<Set<SectionId>>(new Set())
 
   // Master-admin hierarchy state (research §13)
   const [me, setMe] = useState<StaffMe | null>(null)
@@ -1198,8 +1257,8 @@ export function Admin() {
         if (verifyReqRef.current !== req) return
         setVerifyHealth(h)
         setVerifyScraper(s)
-        setVerifyLogs(l.logs)
-        setVerifyLogsTotal(l.total)
+        setVerifyLogs(asArray(l?.logs, 'verifyLogs'))
+        setVerifyLogsTotal(l?.total ?? 0)
         setVerifyError(null)
       } catch (e) {
         if (verifyReqRef.current !== req) return
@@ -1368,84 +1427,209 @@ export function Admin() {
     setFAnnouncement(settings.announcement ?? '')
   }, [settings])
 
+  const markPending = useCallback((key: SectionId) => {
+    setPendingCounts((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }))
+  }, [])
+  const unmarkPending = useCallback((key: SectionId) => {
+    setPendingCounts((prev) => {
+      const next = { ...prev }
+      const n = (next[key] ?? 1) - 1
+      if (n <= 0) delete next[key]
+      else next[key] = n
+      return next
+    })
+  }, [])
+  const markFailed = useCallback((key: SectionId) => {
+    failedRef.current.add(key)
+    setFailedSections((prev) => (prev.has(key) ? prev : new Set(prev).add(key)))
+  }, [])
+  const clearFailed = useCallback((key: SectionId) => {
+    failedRef.current.delete(key)
+    setFailedSections((prev) => {
+      if (!prev.has(key)) return prev
+      const next = new Set(prev)
+      next.delete(key)
+      return next
+    })
+  }, [])
+
+  // One endpoint, one task: settles its section the moment ITS response
+  // lands, capped at 12s. `gen` guards against a stale run overwriting a
+  // newer one (30s refresh overlapping a slow fetch).
+  const track = useCallback(
+    <T,>(gen: number, key: SectionId, p: Promise<T>, apply: (v: T) => void): Promise<void> => {
+      markPending(key)
+      return safeTimeout(p)
+        .then((v) => {
+          if (gen !== loadGenRef.current) return
+          if (v === null) {
+            markFailed(key)
+            return
+          }
+          // The apply itself can throw (e.g. a shape guard) — that is a
+          // failed section too, never an unhandled rejection that leaves
+          // the section stuck.
+          try {
+            apply(v)
+            clearFailed(key)
+          } catch {
+            markFailed(key)
+          }
+        })
+        .finally(() => {
+          unmarkPending(key)
+        })
+    },
+    [markPending, unmarkPending, markFailed, clearFailed],
+  )
+
+  // One section's endpoints, each tracked independently — a slow endpoint
+  // delays only its own section, never the panel and never its siblings.
+  const loadSection = useCallback(
+    (key: SectionId, gen: number, meP?: Promise<StaffMe | null>): Promise<void> => {
+      const isMaster = user?.role === 'admin'
+      const jobs: Array<Promise<void>> = []
+      const run = <T,>(p: Promise<T>, apply: (v: T) => void) => {
+        jobs.push(track(gen, key, p, apply))
+      }
+      switch (key) {
+        case 'overview':
+          if (meP) run(meP, setMe)
+          run(fetchAdminStats(), (s) => setStats(s as Record<string, unknown>))
+          run(fetchAdminOverview(), setOverview)
+          run(fetchDashboard(), setDashboard)
+          run(fetchLive(), (live) => {
+            if (live && typeof live === 'object' && 'home' in live) {
+              const ev = live as { home: string; away: string; statusText?: string }
+              setLiveNote(`Live now: ${ev.home} vs ${ev.away}${ev.statusText ? ` — ${ev.statusText}` : ''}`)
+            } else {
+              setLiveNote('No live match right now.')
+            }
+          })
+          break
+        case 'agents':
+          run(fetchAgents().then((v) => asArray(v, 'agents')), setAgentsList)
+          run(fetchAgentReports().then((v) => asArray(v, 'agentReports')), setAgentReports)
+          break
+        case 'players':
+          run(fetchPlayers().then((v) => asArray(v, 'players')), setPlayers)
+          break
+        case 'users':
+          run(fetchAdminUsers().then((v) => asArray(v, 'users')), setUsers)
+          break
+        case 'bets':
+          run(fetchAdminBets().then((v) => asArray(v, 'bets')), setBets)
+          run(fetchAdminExposure(), setExposure)
+          break
+        case 'match-reports':
+          run(fetchAdminMatches().then((v) => asArray(v, 'matchReports')), setMatchReports)
+          break
+        case 'markets':
+          run(fetchAdminEvents().then((v) => asArray(v, 'events')), setEvents)
+          break
+        case 'risk':
+          run(fetchRisk(), setRisk)
+          break
+        case 'payments':
+          run(fetchTopupRequests().then((v) => asArray(v, 'topups')), setTopups)
+          run(fetchAdminTransactions().then((v) => asArray(v, 'transactions')), setTxs)
+          break
+        case 'promotions':
+          run(fetchPromotions().then((v) => asArray(v, 'promotions')), setPromos)
+          break
+        case 'reports':
+          run(fetchReports(reportDaysRef.current), setReports)
+          break
+        case 'settlements':
+          if (isMaster) {
+            run(fetchSettlements().then((v) => asArray(v, 'settlements')), setSettlements)
+          } else if (meP) {
+            // Agents see only their own settlement — needs the me id.
+            run(
+              meP.then((me) => (me ? fetchSettlement(me.id) : null)),
+              (mine) => {
+                if (mine) setMySettlement(mine)
+              },
+            )
+          }
+          break
+        case 'hierarchy':
+          run(fetchAdminTree(), (tr) => setTree(asArray(tr?.tree, 'tree')))
+          break
+        case 'settings':
+          run(fetchAdminSettings(), setSettings)
+          break
+        case 'audit':
+          run(fetchAuditLog(100).then((v) => asArray(v, 'audit')), setAudit)
+          break
+        case 'monitoring':
+          // Lazy tab — fetched on open, never in the eager load.
+          break
+      }
+      return Promise.allSettled(jobs).then(() => undefined)
+    },
+    [user, track],
+  )
+
+  // PER-SECTION LOADING (1 Dec 2026, owner complaint: panel stuck on
+  // loading for 30 min) — the old load() still had ONE global gate:
+  // Phase A awaited Promise.all([me, stats, users, live]) before
+  // setLoaded(true), so one hung core endpoint hid the whole panel, and
+  // Phase B's single Promise.all made every section wait for the slowest
+  // endpoint in the batch. Now there is NO global gate at all: the shell
+  // renders the moment the user is known (see the early returns below),
+  // every endpoint runs as its own task with a 12s timeout, and each
+  // task settles its section the moment ITS response lands. A hung
+  // endpoint fails that section only — the section shows its own loading
+  // state, then its own Retry — and the rest of the panel keeps working.
+  // The 30s auto-refresh re-runs this and updates sections in place; it
+  // never blanks the panel.
   const load = useCallback(async () => {
     if (!user || (user.role !== 'admin' && user.role !== 'agent')) {
-      setLoaded(true)
       return
     }
-    const isMaster = user.role === 'admin'
-    const [meData, s, u, b, t, live] = await Promise.all([
-      safe(fetchAdminMe()),
-      safe(fetchAdminStats()),
-      safe(fetchAdminUsers()),
-      safe(fetchAdminBets()),
-      safe(fetchAdminTransactions()),
-      safe(fetchLive()),
-    ])
-    if (meData) setMe(meData)
-    if (s) setStats(s as Record<string, unknown>)
-    if (u) setUsers(u)
-    if (b) setBets(b)
-    if (t) setTxs(t)
-    if (live && typeof live === 'object' && 'home' in live) {
-      const ev = live as { home: string; away: string; statusText?: string }
-      setLiveNote(`Live now: ${ev.home} vs ${ev.away}${ev.statusText ? ` — ${ev.statusText}` : ''}`)
-    } else {
-      setLiveNote('No live match right now.')
-    }
-    if (!s && !u) {
+    const gen = ++loadGenRef.current
+    const keys = (user.role === 'admin' ? MASTER_SECTIONS : AGENT_SECTIONS).map((s) => s.id)
+    failedRef.current = new Set()
+    // One shared identity fetch: the header (overview) and the agent's own
+    // settlement both need the me id; fetching it twice would double the
+    // slowest call in the panel.
+    const meP = safeTimeout(fetchAdminMe())
+    await Promise.allSettled(keys.map((key) => loadSection(key, gen, meP)))
+    // Global banner only when the whole backend is unreachable: the core
+    // identity + users both failed. Anything less is a per-section error
+    // with its own Retry (see SectionStatus).
+    if (failedRef.current.has('overview') && failedRef.current.has('users')) {
       setError('Could not load admin data.')
     } else {
       setError(null)
     }
-    // New endpoints — each degrades independently if the backend hasn't deployed them yet.
-    const [ov, evs, exp, tu, rep, dash, rk, pls, mr] = await Promise.all([
-      safe(fetchAdminOverview()),
-      safe(fetchAdminEvents()),
-      safe(fetchAdminExposure()),
-      safe(fetchTopupRequests()),
-      safe(fetchReports(reportDaysRef.current)),
-      safe(fetchDashboard()),
-      safe(fetchRisk()),
-      safe(fetchPlayers()),
-      // Match reports carry admin P/L — master only; agents never fetch them.
-      isMaster ? safe(fetchAdminMatches()) : Promise.resolve(null),
-    ])
-    if (ov) setOverview(ov)
-    if (evs) setEvents(evs)
-    if (exp) setExposure(exp)
-    if (tu) setTopups(tu)
-    if (rep) setReports(rep)
-    if (dash) setDashboard(dash)
-    if (rk) setRisk(rk)
-    if (pls) setPlayers(pls)
-    if (mr) setMatchReports(mr)
-    if (isMaster) {
-      const [pr, st, au, ag, ar, stl, tr] = await Promise.all([
-        safe(fetchPromotions()),
-        safe(fetchAdminSettings()),
-        safe(fetchAuditLog(100)),
-        safe(fetchAgents()),
-        safe(fetchAgentReports()),
-        safe(fetchSettlements()),
-        // GET /admin/tree is landing in parallel — safe() + the empty-tree
-        // fallback in fetchAdminTree keep this panel working until it does.
-        safe(fetchAdminTree()),
-      ])
-      if (pr) setPromos(pr)
-      if (st) setSettings(st)
-      if (au) setAudit(au)
-      if (ag) setAgentsList(ag)
-      if (ar) setAgentReports(ar)
-      if (stl) setSettlements(stl)
-      if (tr) setTree(tr.tree)
-    } else if (meData) {
-      // Agents see only their own settlement — never master settings.
-      const mine = await safe(fetchSettlement(meData.id))
-      if (mine) setMySettlement(mine)
-    }
-    setLoaded(true)
-  }, [user])
+  }, [user, loadSection])
+
+  // Retry just this section, under the current generation so an in-flight
+  // full refresh cannot overwrite the retry's result.
+  const reloadSection = useCallback(
+    (key: SectionId) => {
+      const gen = loadGenRef.current
+      const meP =
+        key === 'overview' || key === 'settlements' ? safeTimeout(fetchAdminMe()) : undefined
+      void loadSection(key, gen, meP)
+    },
+    [loadSection],
+  )
+
+  // Per-section status line for a section block: shows while the section
+  // is still loading with no data yet, or its Retry after a failure.
+  // Once the section has data it renders nothing (a slow refresh never
+  // flickers the panel).
+  const sectionStatus = (key: SectionId, label: string, hasData: boolean) => (
+    <SectionStatus
+      label={label}
+      pending={(pendingCounts[key] ?? 0) > 0 && !hasData}
+      failed={failedSections.has(key) && !hasData}
+      onRetry={() => reloadSection(key)}
+    />
+  )
 
   // Auth resolves after mount: re-run once the user is known, otherwise an
   // admin landing here straight after login sees an empty panel for 30s.
@@ -1857,16 +2041,17 @@ export function Admin() {
       {error && <ErrorBox message={error} />}
       {actionError && <ErrorBox message={actionError} />}
       {actionMsg && <div className="card">{actionMsg}</div>}
-      {!loaded && <Loading />}
 
-      {loaded && (
-        <div className="admin-layout">
+      {/* NO global loading gate (1 Dec 2026): the layout renders the
+          moment the user is known; each section shows its own status
+          (SectionStatus) and fills in — or fails — on its own. */}
+      <div className="admin-layout">
           <nav className="admin-nav" aria-label="Admin sections">
             {sections.map((s) => (
               <button
                 key={s.id}
                 type="button"
-                className={`admin-nav-btn${section === s.id ? ' active' : ''}`}
+                className={`admin-nav-btn${section === s.id ? ' active' : ''}${(pendingCounts[s.id] ?? 0) > 0 ? ' pending' : ''}`}
                 onClick={() => {
                   // Re-opening Monitoring always starts at the first log page
                   // and fetches immediately (lazy — never in the eager load()).
@@ -1888,6 +2073,7 @@ export function Admin() {
             {/* ---------------- Overview ---------------- */}
             {section === 'overview' && (
               <div>
+                {sectionStatus('overview', 'Overview', overview !== null || stats !== null || dashboard !== null)}
                 <div className="stat-grid">
                   <div className="stat-card">
                     <div className="k">Total users</div>
@@ -2060,6 +2246,7 @@ export function Admin() {
             {/* ---------------- Agents (master only) ---------------- */}
             {section === 'agents' && isMaster && (
               <div>
+                {sectionStatus('agents', 'Agents', agentsList.length > 0)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Create agent</h2>
                 <form className="card" onSubmit={submitCreateAgent}>
                   <div className="field">
@@ -2144,6 +2331,7 @@ export function Admin() {
             {/* ---------------- Players (scoped to the viewer's downline) ---------------- */}
             {section === 'players' && (
               <div>
+                {sectionStatus('players', 'Players', players.length > 0)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Create player</h2>
                 <form className="card" onSubmit={submitCreatePlayer}>
                   <div className="field">
@@ -2230,6 +2418,7 @@ export function Admin() {
             {/* ---------------- Users ---------------- */}
             {section === 'users' && (
               <div>
+                {sectionStatus('users', 'Users', users.length > 0)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Create user</h2>
                 <form className="card" onSubmit={submitCreate}>
                   <div className="field">
@@ -2330,6 +2519,7 @@ export function Admin() {
             {/* ---------------- Bets ---------------- */}
             {section === 'bets' && (
               <div>
+                {sectionStatus('bets', 'Bets', bets.length > 0)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Bets ({filteredBets.length} of {bets.length})</h2>
                 <p className="muted small" style={{ margin: '0 0 8px' }}>
                   Unified list — legacy bets, exchange offers and matched pairs. Fancy rows show market
@@ -2489,6 +2679,7 @@ export function Admin() {
             {/* ---------------- Match Reports (master only) ---------------- */}
             {section === 'match-reports' && isMaster && (
               <div>
+                {sectionStatus('match-reports', 'Match Reports', matchReports !== null && matchReports.length > 0)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>
                   Match Reports ({matchReports?.length ?? 0})
                 </h2>
@@ -2693,6 +2884,7 @@ export function Admin() {
             {/* ---------------- Markets & Events ---------------- */}
             {section === 'markets' && (
               <div>
+                {sectionStatus('markets', 'Markets & Events', events.length > 0)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Markets &amp; Events ({filteredEvents.length})</h2>
                 <Tabs value={eventStatus} onValueChange={(v) => setEventStatus(v as typeof eventStatus)} className="gap-0">
                   <TabsList aria-label="Event status filter">
@@ -2769,6 +2961,7 @@ export function Admin() {
             {/* ---------------- Risk & Exposure ---------------- */}
             {section === 'risk' && (
               <div>
+                {sectionStatus('risk', 'Risk & Exposure', risk !== null)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Risk &amp; Exposure</h2>
                 <div className="stat-grid">
                   <div className="stat-card">
@@ -2953,6 +3146,7 @@ export function Admin() {
             {/* ---------------- Puppeteer Monitoring (master only) ---------------- */}
             {section === 'monitoring' && isMaster && (
               <div>
+                {sectionStatus('monitoring', 'Puppeteer Monitoring', verifyHealth !== null)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Puppeteer Monitoring</h2>
                 {verifyError && <ErrorBox message={verifyError} />}
                 {verifyLoading && !verifyHealth && <Loading />}
@@ -3257,6 +3451,7 @@ export function Admin() {
             {/* ---------------- Payments ---------------- */}
             {section === 'payments' && (
               <div>
+                {sectionStatus('payments', 'Payments', topups.length > 0 || txs.length > 0)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Top-up requests (credits)</h2>
                 <Tabs value={topupFilter} onValueChange={(v) => setTopupFilter(v as typeof topupFilter)} className="gap-0">
                   <TabsList aria-label="Top-up request filter">
@@ -3358,6 +3553,7 @@ export function Admin() {
             {/* ---------------- Promotions ---------------- */}
             {section === 'promotions' && (
               <div>
+                {sectionStatus('promotions', 'Promotions', promos.length > 0)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Create promotion</h2>
                 <form className="card" onSubmit={submitPromo}>
                   <div className="field">
@@ -3441,6 +3637,7 @@ export function Admin() {
             {/* ---------------- Reports ---------------- */}
             {section === 'reports' && (
               <div>
+                {sectionStatus('reports', 'Reports', reports !== null)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Reports</h2>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                   <Tabs value={String(reportDays)} onValueChange={(v) => { setReportDays(Number(v)); setTimeout(() => void load(), 0) }} className="gap-0">
@@ -3575,6 +3772,7 @@ export function Admin() {
             {/* ---------------- Settlements ---------------- */}
             {section === 'settlements' && (
               <div>
+                {sectionStatus('settlements', 'Settlements', settlements.length > 0 || mySettlement !== null)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>
                   {isAgent ? 'My weekly settlement' : 'Weekly settlements (differential commission)'}
                 </h2>
@@ -3710,6 +3908,7 @@ export function Admin() {
             {/* ---------------- Hierarchy ---------------- */}
             {section === 'hierarchy' && isMaster && (
               <div>
+                {sectionStatus('hierarchy', 'Hierarchy', tree.length > 0)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Downline hierarchy</h2>
                 <p className="muted small">
                   The whole tree — master admin → agents → players — with balance, commission % and credit limit at each level.
@@ -3729,6 +3928,7 @@ export function Admin() {
             {/* ---------------- Settings ---------------- */}
             {section === 'settings' && (
               <div>
+                {sectionStatus('settings', 'Settings', settings !== null)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Site settings</h2>
                 {!settings && (
                   <div className="admin-note">Settings endpoint not available yet — the form will fill in once the backend deploy lands.</div>
@@ -3781,6 +3981,7 @@ export function Admin() {
             {/* ---------------- Audit Log ---------------- */}
             {section === 'audit' && (
               <div>
+                {sectionStatus('audit', 'Audit Log', audit.length > 0)}
                 <h2 className="section-title" style={{ marginTop: 0 }}>Audit log ({audit.length})</h2>
                 {audit.length === 0 ? (
                   <div className="card muted">No admin actions logged yet — the endpoint may still be deploying.</div>
@@ -3814,7 +4015,6 @@ export function Admin() {
             <p className="muted small">Data refreshes every 30 seconds, or tap the refresh icon in the top bar.</p>
           </div>
         </div>
-      )}
 
       {/* User detail dialog */}
       <UserDetailDialog user={detailUser} onClose={() => setDetailUser(null)} onSaved={() => void load()} />

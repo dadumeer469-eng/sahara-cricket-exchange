@@ -52,7 +52,7 @@ export function Home() {
   }, [])
 
   useAutoRefresh(load)
-  useLiveList(liveAll, setLiveAll)
+  useLiveList(liveAll, setLiveAll, setEvents)
 
   const merged = mergeLiveRows(events, liveAll)
   const liveRows = merged.filter(passesLiveGate)

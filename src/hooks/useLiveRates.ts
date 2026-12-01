@@ -14,7 +14,24 @@
 //                     (1s, 2s, 4s … capped at 30s)
 import { useEffect, useRef, useState } from 'react'
 import { API_BASE } from '../api'
+import type { CricketEvent } from '../api'
 import type { ScrapedSnapshot } from '../scraped'
+
+export interface LiveScoreUpdate {
+  eventId: string
+  status: 'live' | 'finished'
+  score?: CricketEvent['score']
+  statusText?: string | null
+  innings?: CricketEvent['innings']
+  liveDetail?: CricketEvent['liveDetail']
+  crr?: number | null
+  target?: number | null
+  needsRuns?: number | null
+  dayNumber?: number | null
+  inningsLabel?: string | null
+  overNumber?: number | null
+  updatedAt: string
+}
 
 export type LiveSyncStatus = 'connecting' | 'live' | 'reconnecting'
 
@@ -30,6 +47,8 @@ function wsUrl(): string {
 export function useLiveRates() {
   const [status, setStatus] = useState<LiveSyncStatus>('connecting')
   const [snapshots, setSnapshots] = useState<ScrapedSnapshot[]>([])
+  // Latest WS score update per event id (see LiveScoreUpdate above).
+  const [scores, setScores] = useState<Record<string, LiveScoreUpdate>>({})
   const [reconnectAttempts, setReconnectAttempts] = useState(0)
   const attemptsRef = useRef(0)
   const timerRef = useRef<number | null>(null)
@@ -92,6 +111,13 @@ export function useLiveRates() {
           const fresh = snap as unknown as ScrapedSnapshot
           setSnapshots((prev) => [fresh, ...prev.filter((s) => s.matchKey !== msg.matchKey)])
           setStatus('live')
+        } else if (msg.type === 'score' && typeof (data as { eventId?: unknown }).eventId === 'string') {
+          // One live-score update — a new ball/run/wicket the Crex poll
+          // just saw. Kept per event id; the market page merges it onto
+          // its event state (newest-wins vs its 30s poll, see Market.tsx).
+          const update = data as unknown as LiveScoreUpdate
+          setScores((prev) => ({ ...prev, [update.eventId]: update }))
+          setStatus('live')
         }
       }
 
@@ -115,5 +141,5 @@ export function useLiveRates() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return { status, snapshots, reconnectAttempts }
+  return { status, snapshots, scores, reconnectAttempts }
 }

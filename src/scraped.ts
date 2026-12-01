@@ -104,13 +104,22 @@ export interface ScrapedSnapshot {
 /** A snapshot older than this is stale — the scraper is off, show no rates. */
 export const SCRAPED_FRESH_MAX_AGE_SEC = 60
 
-/** Lowercase, strip punctuation, collapse spaces: "MI Emirates" -> "mi emirates". */
+/** Lowercase, strip punctuation, collapse spaces: "MI Emirates" -> "mi emirates".
+ * Plus cross-source spellings of the SAME team (1 Dec 2026): the reference
+ * site writes "W" where Crex writes "Women", and "Warriors" where Crex
+ * writes "Warriorz". Without this, a fresh snapshot never matches its
+ * event and the market page shows "no rates" for a match that HAS rates
+ * (Melbourne Renegades W, Sharjah Warriorz — verified live 1 Dec).
+ * Only whole tokens are mapped, so distinct teams never merge. */
 export function normaliseTeamName(name: string): string {
   return name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ')
+    .replace(/\bwomen\b/g, 'w')
+    .replace(/\bwoman\b/g, 'w')
+    .replace(/\bwarriorz\b/g, 'warriors')
 }
 
 function slugTeam(name: string): string {

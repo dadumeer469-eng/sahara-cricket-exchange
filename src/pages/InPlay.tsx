@@ -37,7 +37,7 @@ export function InPlay() {
   }, [])
 
   useAutoRefresh(load)
-  useLiveList(liveAll, setLiveAll)
+  useLiveList(liveAll, setLiveAll, setEvents)
 
   const togglePin = useCallback((key: string) => {
     setPins((prev) => {

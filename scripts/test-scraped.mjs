@@ -92,6 +92,13 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 // --- Matching + freshness ---
 check('matchKeyFor slugs both teams', matchKeyFor('Abu Dhabi Knight Riders', 'MI Emirates') === 'abu-dhabi-knight-riders-vs-mi-emirates')
 check('normalise strips punctuation/case', normaliseTeamName("Quaid-e-Azam Trophy") === 'quaid e azam trophy')
+// Cross-source spellings (1 Dec 2026): Crex "Women" vs reference "W",
+// Crex "Warriorz" vs reference "Warriors" — same teams, must match.
+check('normalise maps Women -> W', normaliseTeamName('Melbourne Renegades Women') === 'melbourne renegades w')
+check('normalise maps Warriorz -> Warriors', normaliseTeamName('Sharjah Warriorz') === 'sharjah warriors')
+check('matchKeyFor unifies W/Women spellings', matchKeyFor('Melbourne Renegades Women', 'Brisbane Heat Women') === 'melbourne-renegades-w-vs-brisbane-heat-w')
+check('fresh W snapshot matches Women event', pickScrapedSnapshot([{ ...freshSnap, matchKey: 'melbourne-renegades-w-vs-brisbane-heat-w', home: 'Melbourne Renegades W', away: 'Brisbane Heat W' }], 'Melbourne Renegades Women', 'Brisbane Heat Women') !== null)
+check('distinct teams still do not match', pickScrapedSnapshot([freshSnap], 'Abu Dhabi Knight Riders', 'Sharjah Warriorz') === null)
 check('fresh snapshot picked (ageSec 12)', pickScrapedSnapshot([freshSnap], 'Abu Dhabi Knight Riders', 'MI Emirates') === freshSnap)
 check('swapped team order still matches', pickScrapedSnapshot([freshSnap], 'MI Emirates', 'Abu Dhabi Knight Riders') === freshSnap)
 check('stale snapshot rejected (ageSec 3600)', pickScrapedSnapshot([{ ...freshSnap, ageSec: 3600 }], 'Abu Dhabi Knight Riders', 'MI Emirates') === null)

@@ -31,6 +31,7 @@ import { NoticeBanner, ErrorBox, triggerRefresh, useAutoRefresh, useSiteSettings
 import { MarketSkeleton } from '../components/loading-skeletons'
 import { isFreshSnapshot, pickScrapedSnapshot, scrapedBookmaker, scrapedFancyRows, scrapedMatchOdds } from '../scraped'
 import type { ScrapedSnapshot } from '../scraped'
+import { appliesScrapedRates } from '../multisport'
 import { computeStopgapPositions, findFancyIfWins, findIfWins, parsePositionsResponse } from '../positions'
 import type { PositionGroup } from '../positions'
 import { BetSlipSheet } from '../components/BetSlipSheet'
@@ -147,11 +148,12 @@ export function Market() {
         ? applyScoreUpdate(ev, lastScoreRef.current)
         : ev
       setEvent(fresh)
-      // Scraped data only ever describes a live match — never apply it to an
-      // upcoming/finished event that happens to share the same team names,
-      // and never to a synthetic/scraped-only event (owner 1 Dec 06:05).
-      const live = !ev.synthetic && (ev.live || ev.status === 'live')
-      const picked = live ? pickScrapedSnapshot(snaps, ev.home, ev.away) : null
+      // Scraped data applies to a LIVE or UPCOMING event (owner 1 Dec
+      // ~10:18: upcoming matches show scraped rates too) — never to a
+      // finished event that happens to share the same team names, and
+      // never to a synthetic/scraped-only event (owner 1 Dec 06:05).
+      // Freshness (ageSec <= 60) is enforced inside pickScrapedSnapshot.
+      const picked = appliesScrapedRates(ev) ? pickScrapedSnapshot(snaps, ev.home, ev.away) : null
       applySnapshot(picked)
       if (picked) lastWsReceivedAt.current = picked.receivedAt
       setError(null)
@@ -196,10 +198,11 @@ export function Market() {
   }, [loadPositions])
 
   // Apply pushed snapshots for this event as soon as they arrive. Only
-  // newer ones are applied, and only while the event is live (same rule
-  // as the poll path). The server-stamped ageSec is used as-is.
+  // newer ones are applied, and only while the event is live OR upcoming
+  // (same rule as the poll path — owner 1 Dec ~10:18). The server-stamped
+  // ageSec is used as-is.
   useEffect(() => {
-    if (!event || event.synthetic || !(event.live || event.status === 'live')) return
+    if (!event || !appliesScrapedRates(event)) return
     const snap = pickScrapedSnapshot(liveSnapshots, event.home, event.away)
     if (snap && snap.receivedAt > lastWsReceivedAt.current) {
       lastWsReceivedAt.current = snap.receivedAt

@@ -5,6 +5,7 @@
 import {
   ballClass,
   fancyCategoryForName,
+  freshMatchOddsForEvent,
   isFreshSnapshot,
   isTimeOrDateName,
   matchKeyFor,
@@ -108,6 +109,28 @@ check('empty list -> null', pickScrapedSnapshot([], 'Abu Dhabi Knight Riders', '
 check('null list -> null', pickScrapedSnapshot(null, 'Abu Dhabi Knight Riders', 'MI Emirates') === null)
 check('wrong teams -> null', pickScrapedSnapshot([freshSnap], 'New Zealand', 'India') === null)
 check('isFresh: 0s true, -1 false, NaN false', isFreshSnapshot({ ageSec: 0 }) && !isFreshSnapshot({ ageSec: -1 }) && !isFreshSnapshot({ ageSec: NaN }))
+
+// --- Upcoming rates (owner 1 Dec ~10:18): fresh Match Odds for an event,
+// live or upcoming alike — same freshness rule, same no-rate = no-show ---
+const freshOdds = freshMatchOddsForEvent([freshSnap], 'Abu Dhabi Knight Riders', 'MI Emirates')
+check(
+  'upcoming rates: fresh snapshot returns Match Odds + Matched',
+  freshOdds !== null && freshOdds.matched === 'PTE45,454,309.56' && freshOdds.selections.length === 2
+    && freshOdds.selections[0].back?.price === 3.75 && freshOdds.selections[1].lay?.price === 1.36,
+)
+check('upcoming rates: stale snapshot (ageSec 3600) -> null', freshMatchOddsForEvent([{ ...freshSnap, ageSec: 3600 }], 'Abu Dhabi Knight Riders', 'MI Emirates') === null)
+check('upcoming rates: boundary ageSec 61 -> null', freshMatchOddsForEvent([{ ...freshSnap, ageSec: 61 }], 'Abu Dhabi Knight Riders', 'MI Emirates') === null)
+check('upcoming rates: boundary ageSec 60 -> odds', freshMatchOddsForEvent([{ ...freshSnap, ageSec: 60 }], 'Abu Dhabi Knight Riders', 'MI Emirates') !== null)
+check('upcoming rates: snapshot without matchOdds -> null', freshMatchOddsForEvent([{ ...freshSnap, data: {} }], 'Abu Dhabi Knight Riders', 'MI Emirates') === null)
+check('upcoming rates: wrong teams -> null', freshMatchOddsForEvent([freshSnap], 'New Zealand', 'India') === null)
+check(
+  'upcoming rates: W/Women spelling still matches (Melbourne)',
+  freshMatchOddsForEvent(
+    [{ ...freshSnap, matchKey: 'melbourne-renegades-w-vs-brisbane-heat-w', home: 'Melbourne Renegades W', away: 'Brisbane Heat W' }],
+    'Melbourne Renegades Women',
+    'Brisbane Heat Women',
+  ) !== null,
+)
 
 // --- Score ---
 const score = scrapedScoreLines(sampleData)

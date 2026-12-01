@@ -2,20 +2,36 @@ import { Link } from 'react-router-dom'
 import { formatLeagueName, formatStartTime } from '../api'
 import type { CricketEvent } from '../api'
 import { crexScoreLines } from '../crexScore'
+import { isFreshSnapshot, scrapedMatchOdds } from '../scraped'
+import type { ScrapedSnapshot } from '../scraped'
+import { OddsStrip } from './OddsStrip'
 
 interface MatchRowProps {
   event: CricketEvent
   pinned?: boolean
   onTogglePin?: (id: string) => void
+  /**
+   * Fresh scraped snapshot for this event (pickScrapedSnapshot result),
+   * or null/undefined. Upcoming rows render its Match Odds strip
+   * (Back/Lay + Matched) when fresh; a stale/missing snapshot renders
+   * NOTHING — start time only, never model rates. The LIVE badge rules
+   * are untouched: an upcoming row never earns a live dot or LIVE pill
+   * from a snapshot (Crex-live only, owner 1 Dec 06:05).
+   */
+  snapshot?: ScrapedSnapshot | null
 }
 
-export function MatchRow({ event, pinned, onTogglePin }: MatchRowProps) {
+export function MatchRow({ event, pinned, onTogglePin, snapshot }: MatchRowProps) {
   // Crex-live ONLY (owner 1 Dec 06:05): a synthetic/scraped-only event
   // must never show a live dot or the LIVE label.
   const isLive = !event.synthetic && (event.live || event.status === 'live')
   // Crex score only — formatScore cannot read the Crex object shape.
   const scoreLines = crexScoreLines(event)
   const score = scoreLines.join('  •  ')
+  // Fresh scraped Match Odds for this row — live or upcoming alike
+  // (owner 1 Dec ~10:18). The isFreshSnapshot check is belt-and-braces:
+  // the caller passes a pickScrapedSnapshot result, already fresh-or-null.
+  const odds = snapshot && isFreshSnapshot(snapshot) ? scrapedMatchOdds(snapshot.data) : null
   // Upcoming rows used to print the statusText ("Starts 2026-12-01 04:30 UTC"),
   // which duplicated the start time and made rows very tall — league, format
   // and venue are enough there. Live rows keep score, then status text.
@@ -39,6 +55,7 @@ export function MatchRow({ event, pinned, onTogglePin }: MatchRowProps) {
           {score && metaParts.length > 0 ? ' · ' : ''}
           {metaParts.join(' · ')}
         </div>
+        <OddsStrip odds={odds} />
       </div>
       <div className="match-time">
         {isLive ? (

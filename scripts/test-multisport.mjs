@@ -6,6 +6,7 @@
 // mis-parsed rows are kept under 'Other', and nothing is invented.
 
 import {
+  appliesScrapedRates,
   filterFinishedToday,
   filterLive,
   filterUpcoming,
@@ -376,6 +377,21 @@ const finishedFixtures = [
 ]
 const finishedListed = filterFinishedToday(finishedFixtures, nowDec1)
 check('finished: only qualified finished-today lists', finishedListed.map((e) => e.id).join(',') === 'cbz-fin-fb', finishedListed.map((e) => e.id).join(','))
+
+// ---------- Upcoming rates gate (owner 1 Dec ~10:18) ----------
+// A scraped snapshot may be applied to a LIVE or UPCOMING event's market
+// page and list rows — never finished, never synthetic. Freshness
+// (ageSec <= 60) is enforced separately by pickScrapedSnapshot; this
+// gate only decides eligibility. The LIVE badge is untouched (Crex-only).
+check('rates gate: live event applies', appliesScrapedRates({ status: 'live', live: true }) === true)
+check('rates gate: upcoming event applies', appliesScrapedRates({ status: 'upcoming', live: false }) === true)
+check('rates gate: upcoming applies even when live flag is false', appliesScrapedRates(mkUpcoming('cbz-x', 'A', 'B', '2026-12-01T08:00:00.000Z')) === true)
+check('rates gate: live event from fixtures applies', appliesScrapedRates(upcomingFixtures[7]) === true)
+check('rates gate: finished event does NOT apply', appliesScrapedRates({ status: 'finished', live: false }) === false)
+check('rates gate: finished fixture does NOT apply', appliesScrapedRates(upcomingFixtures[8]) === false)
+check('rates gate: synthetic live does NOT apply', appliesScrapedRates({ status: 'live', live: true, synthetic: true }) === false)
+check('rates gate: synthetic upcoming does NOT apply', appliesScrapedRates({ status: 'upcoming', live: false, synthetic: true }) === false)
+check('rates gate: null / undefined does NOT apply', appliesScrapedRates(null) === false && appliesScrapedRates(undefined) === false)
 
 // Deep-link rule: the market page route must still exist and the Market
 // page itself must carry NO listing gate — /sports/market/:eventId loads

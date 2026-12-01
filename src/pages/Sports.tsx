@@ -5,6 +5,8 @@ import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents } from '../api'
 import type { CricketEvent } from '../api'
 import { filterFinishedToday, filterLive, filterUpcoming } from '../multisport'
+import { useScrapedSnapshots } from '../hooks/useScrapedSnapshots'
+import { pickScrapedSnapshot } from '../scraped'
 import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
 import { MatchRow } from '../components/MatchRow'
@@ -27,6 +29,11 @@ export function Sports() {
   }, [])
 
   useAutoRefresh(load)
+
+  // Fresh scraped snapshots (REST + WS) — upcoming rows show their
+  // Match Odds strip when fresh, start time only otherwise (owner
+  // 1 Dec ~10:18). No LIVE badge ever comes from this feed.
+  const snaps = useScrapedSnapshots()
 
   const live = filterLive(events)
   const upcoming = filterUpcoming(events)
@@ -66,7 +73,7 @@ export function Sports() {
       )}
       <div className="match-list">
         {upcoming.map((e) => (
-          <MatchRow key={e.id} event={e} />
+          <MatchRow key={e.id} event={e} snapshot={pickScrapedSnapshot(snaps, e.home, e.away)} />
         ))}
       </div>
 

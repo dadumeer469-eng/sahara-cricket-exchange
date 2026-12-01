@@ -7,6 +7,8 @@ import type { CricketEvent } from '../api'
 import type { LiveAllItem } from '../multisport'
 import { groupMergedRows, filterUpcoming, mergeLiveRows, passesLiveGate } from '../multisport'
 import { useLiveList } from '../hooks/useLiveList'
+import { useScrapedSnapshots } from '../hooks/useScrapedSnapshots'
+import { pickScrapedSnapshot } from '../scraped'
 import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
 import { LiveMatchRow } from '../components/LiveMatchRow'
@@ -38,6 +40,10 @@ export function InPlay() {
 
   useAutoRefresh(load)
   useLiveList(liveAll, setLiveAll, setEvents)
+  // Fresh scraped snapshots (REST + WS) — upcoming rows show their
+  // Match Odds strip when fresh, start time only otherwise (owner
+  // 1 Dec ~10:18). No LIVE badge ever comes from this feed.
+  const snaps = useScrapedSnapshots()
 
   const togglePin = useCallback((key: string) => {
     setPins((prev) => {
@@ -115,7 +121,7 @@ export function InPlay() {
           </div>
           <div className="match-list">
             {orderedUpcoming.map((e) => (
-              <MatchRow key={e.id} event={e} pinned={pins.has(e.id)} onTogglePin={togglePin} />
+              <MatchRow key={e.id} event={e} pinned={pins.has(e.id)} onTogglePin={togglePin} snapshot={pickScrapedSnapshot(snaps, e.home, e.away)} />
             ))}
           </div>
         </>

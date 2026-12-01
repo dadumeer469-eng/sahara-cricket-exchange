@@ -22,6 +22,9 @@ import { Link } from 'react-router-dom'
 import { flagUrlFor, formatLeagueName, formatStartTime } from '../api'
 import type { CricketEvent } from '../api'
 import { crexScoreLines } from '../crexScore'
+import { isFreshSnapshot, scrapedMatchOdds } from '../scraped'
+import type { ScrapedSnapshot } from '../scraped'
+import { OddsStrip } from './OddsStrip'
 import type { MergedRow } from '../multisport'
 import { marketLinkForRow } from '../multisport'
 
@@ -233,7 +236,22 @@ function notifyKey(eventId: string): string {
   return `sahara:notify:${eventId}`
 }
 
-export function HomeUpcomingCard({ event, index = 0 }: { event: CricketEvent; index?: number }) {
+export function HomeUpcomingCard({
+  event,
+  index = 0,
+  snapshot,
+}: {
+  event: CricketEvent
+  index?: number
+  /**
+   * Fresh scraped snapshot for this event (pickScrapedSnapshot result),
+   * or null/undefined. When fresh, its Match Odds strip (Back/Lay +
+   * Matched) renders under the meta; a stale/missing snapshot renders
+   * NOTHING — start time + Notify only, never model rates (owner
+   * 1 Dec ~10:18). No LIVE dot/tick ever renders here (Crex-live only).
+   */
+  snapshot?: ScrapedSnapshot | null
+}) {
   const [notified, setNotified] = useState<boolean>(() => {
     try {
       return localStorage.getItem(notifyKey(event.id)) === '1'
@@ -259,6 +277,9 @@ export function HomeUpcomingCard({ event, index = 0 }: { event: CricketEvent; in
   const format = (event.matchFormat ?? '').trim()
   const venue = (event.venue ?? '').trim()
   const gradient = index % 2 === 0 ? 'home-upc-grad-blue' : 'home-upc-grad-purple'
+  // Fresh scraped Match Odds — same rule as the list rows: fresh
+  // snapshot only, otherwise nothing (start time + Notify stay).
+  const odds = snapshot && isFreshSnapshot(snapshot) ? scrapedMatchOdds(snapshot.data) : null
 
   return (
     <Link
@@ -288,6 +309,7 @@ export function HomeUpcomingCard({ event, index = 0 }: { event: CricketEvent; in
             </span>
           ) : null}
         </span>
+        <OddsStrip odds={odds} />
       </span>
       <span className="home-upc-right">
         <span className="home-upc-time">{formatStartTime(event.startTime)}</span>

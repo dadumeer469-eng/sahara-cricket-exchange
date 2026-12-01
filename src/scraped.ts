@@ -223,6 +223,25 @@ export function scrapedBookmaker(data: ScrapedData | null | undefined): ScrapedO
   return { matched: null, selections }
 }
 
+/**
+ * Fresh Match Odds for an event, or null when there is no fresh snapshot
+ * (ageSec <= 60) or it carries no Match Odds selections.
+ *
+ * Status-agnostic ON PURPOSE (owner 1 Dec ~10:18): upcoming matches show
+ * their scraped rates exactly like live ones — the same freshness rule,
+ * the same no-rate = no-show rule. The LIVE badge is a separate concern
+ * (Crex-live only) and is never implied by a non-null return here.
+ */
+export function freshMatchOddsForEvent(
+  snapshots: ScrapedSnapshot[] | null | undefined,
+  home: string,
+  away: string,
+): ScrapedOdds | null {
+  const snap = pickScrapedSnapshot(snapshots, home, away)
+  if (!snap) return null
+  return scrapedMatchOdds(snap.data)
+}
+
 // ---------- Fancy Bet (one display shape for model + scraped rows) ----------
 
 export type FancyCat = 'Popular' | 'Match' | 'Innings' | 'Over' | 'Batsman'

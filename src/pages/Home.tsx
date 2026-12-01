@@ -13,6 +13,8 @@ import type { CricketEvent } from '../api'
 import type { LiveAllItem } from '../multisport'
 import { filterFinishedToday, filterUpcoming, mergeLiveRows, passesLiveGate } from '../multisport'
 import { useLiveList } from '../hooks/useLiveList'
+import { useScrapedSnapshots } from '../hooks/useScrapedSnapshots'
+import { pickScrapedSnapshot } from '../scraped'
 import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
 import { MatchRow } from '../components/MatchRow'
@@ -53,6 +55,10 @@ export function Home() {
 
   useAutoRefresh(load)
   useLiveList(liveAll, setLiveAll, setEvents)
+  // Fresh scraped snapshots (REST + WS) — upcoming cards show their
+  // Match Odds strip when fresh, start time only otherwise (owner
+  // 1 Dec ~10:18). No LIVE badge ever comes from this feed.
+  const snaps = useScrapedSnapshots()
 
   const merged = mergeLiveRows(events, liveAll)
   const liveRows = merged.filter(passesLiveGate)
@@ -149,7 +155,7 @@ export function Home() {
       ) : (
         <div className="home-upc-list">
           {upcoming.map((e, i) => (
-            <HomeUpcomingCard key={e.id} event={e} index={i} />
+            <HomeUpcomingCard key={e.id} event={e} index={i} snapshot={pickScrapedSnapshot(snaps, e.home, e.away)} />
           ))}
         </div>
       )}

@@ -148,6 +148,29 @@ export function filterLive(events: CricketEvent[] | null | undefined): CricketEv
   return (Array.isArray(events) ? events : []).filter(isListableLive)
 }
 
+/**
+ * Whether a scraped snapshot may be APPLIED to this event's market page
+ * and list rows (owner 1 Dec ~10:18: upcoming matches show scraped rates
+ * too, not only live ones).
+ *
+ * Live OR upcoming, never finished, never synthetic. The freshness rule
+ * (ageSec <= 60, pickScrapedSnapshot) still applies on top — this gate
+ * only decides eligibility, never freshness. The LIVE badge is untouched
+ * by this: it stays Crex-live-only (owner 1 Dec 06:05).
+ *
+ * The backend agrees: CBVS verifyOffer accepts status 'upcoming' OR
+ * 'live' and requires the same fresh snapshot + exact price match, so an
+ * upcoming offer placed at a fresh scraped price verifies exactly like a
+ * live one. No offer/verification rule changes here or anywhere else.
+ */
+export function appliesScrapedRates(
+  event: Pick<CricketEvent, 'synthetic' | 'live' | 'status'> | null | undefined,
+): boolean {
+  if (!event || event.synthetic) return false
+  if (event.status === 'finished') return false
+  return event.live === true || event.status === 'live' || event.status === 'upcoming'
+}
+
 /** Finished events starting today-PKT, F/B/P-qualified only (Results sections). */
 export function filterFinishedToday(
   events: CricketEvent[] | null | undefined,

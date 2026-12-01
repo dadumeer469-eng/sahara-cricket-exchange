@@ -762,6 +762,14 @@ input, select { font: inherit; }
 .odds-mini-cell.back { background: var(--back-blue); color: #fff; }
 .odds-mini-cell.lay { background: var(--lay-rose); color: #fff; }
 .odds-mini-cell.suspended { background: #334155; color: #cbd5e1; }
+/* Matched total beside the Back/Lay cells (upcoming rows, owner 1 Dec ~10:18). */
+.odds-mini-matched {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  align-self: center;
+  white-space: nowrap;
+}
 
 /* ---------- 390px polish (A-to-Z pass) ---------- */
 /* Inline text links that are tap targets: give them a 44px hit area. */

@@ -111,18 +111,66 @@ export function hasFancyRows(item: LiveAllItem | null | undefined): boolean {
   return Array.isArray(rows) && rows.length > 0
 }
 
+// ---------- F/B/P listing gate (owner 1 Dec 08:07–08:10, FINAL) ----------
+
+/**
+ * The F/B/P gate: ONLY matches carrying F+B, or F+B+P, on the reference
+ * site's Highlights list qualify. F-only, B-only, P-only and F+P (no B)
+ * do NOT qualify — both F AND B must be present; P is optional.
+ *
+ * Contract (backend Slice 2, in parallel): GET /sports/events exposes
+ * `marketFlags` ({fancy, bookmaker, premium, observed} or null when the
+ * match was never observed) and `fbpQualified` (observed && fancy &&
+ * bookmaker). The explicit boolean wins when present; otherwise the gate
+ * is derived from marketFlags. Missing flags / null flags / unobserved →
+ * unqualified (fail-closed): until the backend ships real flags, NO
+ * match lists — that is the safe default, not a bug.
+ */
+export function isFbpQualified(
+  event: Pick<CricketEvent, 'marketFlags' | 'fbpQualified'> | null | undefined,
+): boolean {
+  if (!event) return false
+  if (typeof event.fbpQualified === 'boolean') return event.fbpQualified
+  const f = event.marketFlags
+  if (!f || typeof f !== 'object') return false
+  return f.observed === true && f.fancy === true && f.bookmaker === true
+}
+
+/** A Crex event is listable as LIVE only when it is live AND F/B/P-qualified. */
+export function isListableLive(event: CricketEvent | null | undefined): boolean {
+  if (!event || event.synthetic) return false
+  if (!(event.live || event.status === 'live')) return false
+  return isFbpQualified(event)
+}
+
+/** Live events, F/B/P-qualified only, in feed order. */
+export function filterLive(events: CricketEvent[] | null | undefined): CricketEvent[] {
+  return (Array.isArray(events) ? events : []).filter(isListableLive)
+}
+
+/** Finished events starting today-PKT, F/B/P-qualified only (Results sections). */
+export function filterFinishedToday(
+  events: CricketEvent[] | null | undefined,
+  now: Date = new Date(),
+): CricketEvent[] {
+  return (Array.isArray(events) ? events : []).filter(
+    (e) => e && e.status === 'finished' && isTodayPkt(e.startTime, now) && isFbpQualified(e),
+  )
+}
+
 /**
  * The listing gate for a merged live row (corrected 2026-12-01, owner:
  * "jo chal rahi hai wo chalti rahe"): a row passes when its Crex event
  * is live — regardless of start date, and regardless of whether a fresh
- * scraped snapshot exists. Listing is NOT the rates gate: scores come
- * from Crex only (scoreForRow), odds only from a fresh snapshot
- * (oddsForRow), the market page shows the no-rates banner when the
- * scraper is down, and bet placement stays fail-closed on the backend.
- * Scraped-only rows (no Crex event) never pass.
+ * scraped snapshot exists — AND the event is F/B/P-qualified (owner
+ * 1 Dec 08:07–08:10: only F+B / F+B+P matches list). Listing is NOT the
+ * rates gate: scores come from Crex only (scoreForRow), odds only from a
+ * fresh snapshot (oddsForRow), the market page shows the no-rates banner
+ * when the scraper is down, and bet placement stays fail-closed on the
+ * backend. Scraped-only rows (no Crex event) never pass.
  */
 export function passesLiveGate(row: MergedRow): boolean {
-  return Boolean(row.crexEvent && row.crexLive)
+  return Boolean(row.crexEvent && row.crexLive && isFbpQualified(row.crexEvent))
 }
 
 // ---------- Upcoming listing gate (owner 1 Dec 05:16, reaffirmed 06:06) ----------
@@ -131,7 +179,10 @@ export function passesLiveGate(row: MergedRow): boolean {
  * The listing gate for the Upcoming section, defined ONCE here so all
  * three list pages (Home / In-Play / Sports) can never drift apart:
  * an upcoming row is listed ONLY when its startTime falls on today's
- * Asia/Karachi calendar date. A live match is always listed (it is
+ * Asia/Karachi calendar date AND it is F/B/P-qualified (owner 1 Dec
+ * 08:07–08:10: only F+B / F+B+P matches list — an unflagged fixture such
+ * as a Quaid-e-Azam Trophy match with no Highlights icons never lists,
+ * even when it starts today). A live match is always listed (it is
  * playing today even when a multi-day Test started on an earlier date)
  * — but live rows are NOT upcoming, so they are excluded here and pass
  * through passesLiveGate instead.
@@ -147,14 +198,15 @@ export function passesLiveGate(row: MergedRow): boolean {
  * test lock the gate in one place so it can never regress per-page.
  */
 export function isListableUpcoming(
-  event: Pick<CricketEvent, 'status' | 'startTime'> | null | undefined,
+  event: Pick<CricketEvent, 'status' | 'startTime' | 'marketFlags' | 'fbpQualified'> | null | undefined,
   now: Date = new Date(),
 ): boolean {
   if (!event || event.status !== 'upcoming') return false
+  if (!isFbpQualified(event)) return false
   return isTodayPkt(event.startTime, now)
 }
 
-/** Upcoming rows, today-PKT only, earliest start first. */
+/** Upcoming rows, today-PKT only AND F/B/P-qualified, earliest start first. */
 export function filterUpcoming(
   events: CricketEvent[] | null | undefined,
   now: Date = new Date(),

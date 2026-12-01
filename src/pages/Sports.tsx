@@ -4,8 +4,7 @@
 import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents } from '../api'
 import type { CricketEvent } from '../api'
-import { isTodayPkt } from '../pktDate'
-import { filterUpcoming } from '../multisport'
+import { filterFinishedToday, filterLive, filterUpcoming } from '../multisport'
 import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
 import { MatchRow } from '../components/MatchRow'
@@ -29,9 +28,9 @@ export function Sports() {
 
   useAutoRefresh(load)
 
-  const live = events.filter((e) => !e.synthetic && (e.live || e.status === 'live'))
+  const live = filterLive(events)
   const upcoming = filterUpcoming(events)
-  const finished = events.filter((e) => e.status === 'finished' && isTodayPkt(e.startTime))
+  const finished = filterFinishedToday(events)
 
   return (
     <div>

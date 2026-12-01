@@ -120,6 +120,16 @@ export interface CrexLiveDetail {
   dayNumber: number | null
 }
 
+/** F/B/P market flags for one event, from the reference site's
+ * Highlights list: F = Fancy, B = Bookmaker, P = Premium. `observed`
+ * is false when the match never appeared on that list. */
+export interface MarketFlags {
+  fancy: boolean
+  bookmaker: boolean
+  premium: boolean
+  observed: boolean
+}
+
 export interface CricketEvent {
   id: string
   sport: string
@@ -168,6 +178,15 @@ export interface CricketEvent {
   // same gate from /sports/live-all + snapshot freshness when absent).
   hasFreshScraped?: boolean
   hasFancy?: boolean
+  // F/B/P market flags (backend Slice 2, owner 1 Dec 08:07–08:10, FINAL):
+  // the reference site's Highlights list carries F (Fancy), B (Bookmaker)
+  // and P (Premium) icons per match. `marketFlags` is null when the match
+  // was never observed on that list; `fbpQualified` is true only when
+  // observed AND fancy AND bookmaker are all present (P optional).
+  // Both optional — an older backend sends neither, and the listing gate
+  // then treats the match as unqualified (fail-closed).
+  marketFlags?: MarketFlags | null
+  fbpQualified?: boolean
 }
 
 export interface User {

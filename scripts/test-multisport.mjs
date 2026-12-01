@@ -6,9 +6,12 @@
 // mis-parsed rows are kept under 'Other', and nothing is invented.
 
 import {
+  filterFinishedToday,
+  filterLive,
   filterUpcoming,
   groupLiveAll,
   groupMergedRows,
+  isFbpQualified,
   isListableUpcoming,
   mergeLiveRows,
   normaliseSport,
@@ -19,6 +22,7 @@ import {
   scoreFromScraped,
   wicketsRemaining,
 } from '../src/multisport.ts'
+import { readFileSync } from 'node:fs'
 
 let passed = 0
 let failed = 0
@@ -51,6 +55,10 @@ const crexNzInd = {
   statusText: 'New Zealand are 112 for 5, from 16.0 overs',
   matchFormat: 'T20',
   venue: 'Eden Park',
+  // F/B/P gate (owner 1 Dec 08:07–08:10): F+B observed on the reference
+  // Highlights list, so this match qualifies for every listing.
+  marketFlags: { fancy: true, bookmaker: true, premium: false, observed: true },
+  fbpQualified: true,
 }
 
 const scrapedNzInd = {
@@ -263,8 +271,13 @@ check('synthetic row never passes the listing gate', passesLiveGate(syntheticRow
 // Upcoming lists ONLY fixtures starting on today's PKT date; a live
 // multi-day match is never an upcoming row (it passes passesLiveGate).
 const nowDec1 = new Date('2026-12-01T06:30:00.000Z') // 11:30 PKT, 1 Dec 2026
-const mkUpcoming = (id, home, away, startTime, status = 'upcoming') => ({
-  id, home, away, startTime, status, live: status === 'live', sport: 'cricket', league: '', real: true, markets: [],
+// Default flags = qualified F+B (observed), so the date-gate fixtures
+// below keep testing the date rule; F/B/P-specific fixtures pass
+// explicit flags instead.
+const FLAGS_FB = { marketFlags: { fancy: true, bookmaker: true, premium: false, observed: true }, fbpQualified: true }
+const FLAGS_FBP = { marketFlags: { fancy: true, bookmaker: true, premium: true, observed: true }, fbpQualified: true }
+const mkUpcoming = (id, home, away, startTime, status = 'upcoming', flags = FLAGS_FB) => ({
+  id, home, away, startTime, status, live: status === 'live', sport: 'cricket', league: '', real: true, markets: [], ...flags,
 })
 const upcomingFixtures = [
   mkUpcoming('cbz-1534', 'Karachi Region Blues', 'Peshawar Region Blue', '2026-12-01T04:30:00.000Z'), // today 09:30 PKT
@@ -290,6 +303,91 @@ check('upcoming: Fri 05 Dec fixture is NOT listed', !listed.some((e) => e.id ===
 check('upcoming: live Test is NOT an upcoming row', isListableUpcoming(upcomingFixtures[7], nowDec1) === false)
 check('upcoming: finished match is NOT an upcoming row', isListableUpcoming(upcomingFixtures[8], nowDec1) === false)
 check('upcoming: null / empty input lists nothing', filterUpcoming(null, nowDec1).length === 0 && filterUpcoming([], nowDec1).length === 0)
+
+// ---------- F/B/P gate (owner 1 Dec 08:07–08:10, FINAL) ----------
+// ONLY matches carrying F+B, or F+B+P, on the reference Highlights list
+// qualify. F-only, B-only, P-only, F+P-without-B do NOT qualify — both
+// F AND B must be present; P is optional. Missing flags → unqualified
+// (fail-closed: until the backend ships real flags, nothing lists).
+
+const flags = (fancy, bookmaker, premium, observed = true) => ({
+  marketFlags: { fancy, bookmaker, premium, observed },
+})
+check('FBP: F+B qualifies (flags-derived, no boolean)', isFbpQualified(flags(true, true, false)) === true)
+check('FBP: F+B+P qualifies (flags-derived, no boolean)', isFbpQualified(flags(true, true, true)) === true)
+check('FBP: F-only does NOT qualify', isFbpQualified(flags(true, false, false)) === false)
+check('FBP: B-only does NOT qualify', isFbpQualified(flags(false, true, false)) === false)
+check('FBP: P-only does NOT qualify', isFbpQualified(flags(false, false, true)) === false)
+check('FBP: F+P without B does NOT qualify', isFbpQualified(flags(true, false, true)) === false)
+check('FBP: F+B but unobserved does NOT qualify', isFbpQualified(flags(true, true, false, false)) === false)
+check('FBP: null marketFlags does NOT qualify', isFbpQualified({ marketFlags: null }) === false)
+check('FBP: missing flags does NOT qualify (fail-closed)', isFbpQualified({}) === false)
+check('FBP: null / undefined event does NOT qualify', isFbpQualified(null) === false && isFbpQualified(undefined) === false)
+check('FBP: explicit fbpQualified boolean wins', isFbpQualified({ fbpQualified: true }) === true)
+check('FBP: explicit fbpQualified false wins over qualifying flags', isFbpQualified({ ...flags(true, true, false), fbpQualified: false }) === false)
+
+// Live gate: a qualified live match stays listed (even with no scraped
+// snapshot — existing crexOnlyRow check above still passes because the
+// fixture now carries F+B flags); an F-only or unflagged live match is hidden.
+const liveFOnly = { ...crexNzInd, id: 'cbz-fonly', ...flags(true, false, false), fbpQualified: false }
+const liveFOnlyRow = mergeLiveRows([liveFOnly], [])[0]
+check('live: F-only live match is HIDDEN from every list', passesLiveGate(liveFOnlyRow) === false)
+const liveUnflagged = {
+  id: 'cbz-unflag', sport: 'cricket', league: 'Quaid-e-Azam Trophy', home: 'Karachi Region Blues',
+  away: 'Peshawar Region Blue', startTime: '2026-12-01T04:30:00.000Z', status: 'live', live: true, real: true, markets: [],
+}
+const liveUnflaggedRow = mergeLiveRows([liveUnflagged], [])[0]
+check('live: unflagged live match (no icons) is HIDDEN', passesLiveGate(liveUnflaggedRow) === false)
+check('live: qualified live match stays listed', passesLiveGate(mergeLiveRows([crexNzInd], [])[0]) === true)
+check('filterLive: only the qualified live event lists', (() => {
+  const listed = filterLive([crexNzInd, liveFOnly, liveUnflagged])
+  return listed.length === 1 && listed[0].id === 'cbz-1001'
+})())
+check('filterLive: null / empty input lists nothing', filterLive(null).length === 0 && filterLive([]).length === 0)
+
+// Upcoming gate: qualified today-PKT fixtures list WITH their start time
+// (standing 06:34 rule — no rates, no live mark, start time shown);
+// unflagged / F-only fixtures starting today are hidden, including a
+// Quaid-e-Azam Trophy fixture with no Highlights icons.
+const fbpUpcoming = [
+  mkUpcoming('cbz-qea', 'Karachi Region Blues', 'Peshawar Region Blue', '2026-12-01T04:30:00.000Z', 'upcoming', { marketFlags: null }),
+  mkUpcoming('cbz-fonly-upc', 'Lahore Region Whites', 'Sialkot Region Blue', '2026-12-01T05:30:00.000Z', 'upcoming', { ...flags(true, false, false), fbpQualified: false }),
+  mkUpcoming('cbz-fb-upc', 'New Zealand', 'India', '2026-12-01T08:00:00.000Z', 'upcoming', FLAGS_FB),
+  mkUpcoming('cbz-fbp-upc', 'Australia', 'England', '2026-12-01T12:30:00.000Z', 'upcoming', FLAGS_FBP),
+  mkUpcoming('cbz-tomorrow-fb', 'Bangladesh', 'Ireland', '2026-12-02T04:30:00.000Z', 'upcoming', FLAGS_FB),
+]
+const fbpListed = filterUpcoming(fbpUpcoming, nowDec1)
+check('upcoming FBP: F+B and F+B+P today fixtures list, earliest first', fbpListed.map((e) => e.id).join(',') === 'cbz-fb-upc,cbz-fbp-upc', fbpListed.map((e) => e.id).join(','))
+check('upcoming FBP: unflagged Quaid-e-Azam Trophy fixture today is HIDDEN', !fbpListed.some((e) => e.id === 'cbz-qea'))
+check('upcoming FBP: F-only fixture today is HIDDEN', !fbpListed.some((e) => e.id === 'cbz-fonly-upc'))
+check('upcoming FBP: qualified TOMORROW fixture is still HIDDEN (date gate unchanged)', !fbpListed.some((e) => e.id === 'cbz-tomorrow-fb'))
+check(
+  'upcoming FBP: listed rows keep their start time (start-time display rule)',
+  fbpListed.length === 2 && fbpListed[0].startTime === '2026-12-01T08:00:00.000Z' && fbpListed[1].startTime === '2026-12-01T12:30:00.000Z',
+  JSON.stringify(fbpListed.map((e) => e.startTime)),
+)
+
+// Finished gate (Results sections on Home / Sports): qualified finished
+// today lists; unflagged finished today does not; finished yesterday does not.
+const finishedFixtures = [
+  mkUpcoming('cbz-fin-fb', 'Karachi Region Blues', 'Peshawar Region Blue', '2026-12-01T04:30:00.000Z', 'finished', FLAGS_FB),
+  mkUpcoming('cbz-fin-unflag', 'Lahore Region Whites', 'Sialkot Region Blue', '2026-12-01T05:30:00.000Z', 'finished', { marketFlags: null }),
+  mkUpcoming('cbz-fin-old', 'New Zealand', 'India', '2026-11-30T08:00:00.000Z', 'finished', FLAGS_FB),
+]
+const finishedListed = filterFinishedToday(finishedFixtures, nowDec1)
+check('finished: only qualified finished-today lists', finishedListed.map((e) => e.id).join(',') === 'cbz-fin-fb', finishedListed.map((e) => e.id).join(','))
+
+// Deep-link rule: the market page route must still exist and the Market
+// page itself must carry NO listing gate — /sports/market/:eventId loads
+// for any event id, qualified or not. Guarded by source inspection so a
+// future edit that gates the deep link fails loudly here.
+const appSrc = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+check('deep link: /sports/market/:eventId route still exists', appSrc.includes('/sports/market/:eventId'))
+const marketSrc = readFileSync(new URL('../src/pages/Market.tsx', import.meta.url), 'utf8')
+check(
+  'deep link: Market page carries no F/B/P gate (no redirect/404 for unqualified ids)',
+  !marketSrc.includes('fbpQualified') && !marketSrc.includes('isFbpQualified') && !marketSrc.includes('marketFlags'),
+)
 
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed === 0 ? 0 : 1)

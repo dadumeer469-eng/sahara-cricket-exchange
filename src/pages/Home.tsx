@@ -11,8 +11,7 @@ import { Link } from 'react-router-dom'
 import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'
 import type { LiveAllItem } from '../multisport'
-import { filterUpcoming, mergeLiveRows, passesLiveGate } from '../multisport'
-import { isTodayPkt } from '../pktDate'
+import { filterFinishedToday, filterUpcoming, mergeLiveRows, passesLiveGate } from '../multisport'
 import { useLiveList } from '../hooks/useLiveList'
 import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
@@ -58,7 +57,7 @@ export function Home() {
   const merged = mergeLiveRows(events, liveAll)
   const liveRows = merged.filter(passesLiveGate)
   const upcoming = filterUpcoming(events)
-  const finished = events.filter((e) => e.status === 'finished' && isTodayPkt(e.startTime))
+  const finished = filterFinishedToday(events)
   const nothingToday = liveRows.length === 0 && upcoming.length === 0 && finished.length === 0
 
   return (

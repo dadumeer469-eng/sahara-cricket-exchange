@@ -5,8 +5,7 @@ import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'
 import type { LiveAllItem } from '../multisport'
-import { groupMergedRows, mergeLiveRows, passesLiveGate } from '../multisport'
-import { isTodayPkt } from '../pktDate'
+import { groupMergedRows, filterUpcoming, mergeLiveRows, passesLiveGate } from '../multisport'
 import { useLiveList } from '../hooks/useLiveList'
 import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
@@ -56,9 +55,7 @@ export function InPlay() {
   const liveRows = merged.filter(passesLiveGate)
   const sections = groupMergedRows(liveRows)
   const liveCount = liveRows.length
-  const upcoming = events
-    .filter((e) => e.status === 'upcoming' && isTodayPkt(e.startTime))
-    .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
+  const upcoming = filterUpcoming(events)
   const orderedUpcoming = [...upcoming].sort((a, b) => {
     const aPinned = pins.has(a.id) ? 0 : 1
     const bPinned = pins.has(b.id) ? 0 : 1

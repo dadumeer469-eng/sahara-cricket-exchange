@@ -10,7 +10,7 @@ import { useCallback, useState } from 'react'
 import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'
 import type { LiveAllItem } from '../multisport'
-import { groupMergedRows, mergeLiveRows, passesLiveGate } from '../multisport'
+import { groupMergedRows, filterUpcoming, mergeLiveRows, passesLiveGate } from '../multisport'
 import { isTodayPkt } from '../pktDate'
 import { useLiveList } from '../hooks/useLiveList'
 import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
@@ -46,9 +46,7 @@ export function Home() {
   const merged = mergeLiveRows(events, liveAll)
   const liveRows = merged.filter(passesLiveGate)
   const sections = groupMergedRows(liveRows)
-  const upcoming = events
-    .filter((e) => e.status === 'upcoming' && isTodayPkt(e.startTime))
-    .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
+  const upcoming = filterUpcoming(events)
   const finished = events.filter((e) => e.status === 'finished' && isTodayPkt(e.startTime))
   const nothingToday = liveRows.length === 0 && upcoming.length === 0 && finished.length === 0
 

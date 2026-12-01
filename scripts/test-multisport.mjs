@@ -6,8 +6,10 @@
 // mis-parsed rows are kept under 'Other', and nothing is invented.
 
 import {
+  filterUpcoming,
   groupLiveAll,
   groupMergedRows,
+  isListableUpcoming,
   mergeLiveRows,
   normaliseSport,
   oddsForRow,
@@ -253,6 +255,41 @@ const syntheticScraped = {
 const syntheticRows = mergeLiveRows([syntheticEvent], [syntheticScraped])
 check('synthetic event is NOT treated as Crex-live', syntheticRows[0].crexLive === false)
 check('synthetic row never passes the listing gate', passesLiveGate(syntheticRows[0]) === false)
+
+// Owner 1 Dec 05:16 / 06:06, regression for the 06:24 sighting — the
+// Upcoming section showed matches through Fri 05 Dec (Bangladesh vs
+// Ireland, Sri Lanka vs Pakistan, South Africa vs West Indies,
+// Australia Women vs India Women, New Zealand Women vs India Women).
+// Upcoming lists ONLY fixtures starting on today's PKT date; a live
+// multi-day match is never an upcoming row (it passes passesLiveGate).
+const nowDec1 = new Date('2026-12-01T06:30:00.000Z') // 11:30 PKT, 1 Dec 2026
+const mkUpcoming = (id, home, away, startTime, status = 'upcoming') => ({
+  id, home, away, startTime, status, live: status === 'live', sport: 'cricket', league: '', real: true, markets: [],
+})
+const upcomingFixtures = [
+  mkUpcoming('cbz-1534', 'Karachi Region Blues', 'Peshawar Region Blue', '2026-12-01T04:30:00.000Z'), // today 09:30 PKT
+  mkUpcoming('cbz-122S', 'India U19-Women', 'England U19-Women', '2026-12-01T12:30:00.000Z'), // today 17:30 PKT
+  mkUpcoming('cbz-ban-ire', 'Bangladesh', 'Ireland', '2026-12-02T04:30:00.000Z'), // Tomorrow 09:30 PKT
+  mkUpcoming('cbz-sl-pak', 'Sri Lanka', 'Pakistan', '2026-12-02T04:30:00.000Z'), // Tomorrow
+  mkUpcoming('cbz-sa-wi', 'South Africa', 'West Indies', '2026-12-04T04:30:00.000Z'), // Thu 04 Dec
+  mkUpcoming('cbz-ausw-indw', 'Australia Women', 'India Women', '2026-12-04T08:00:00.000Z'), // Thu 04 Dec
+  mkUpcoming('cbz-nzw-indw', 'New Zealand Women', 'India Women', '2026-12-05T04:30:00.000Z'), // Fri 05 Dec
+  mkUpcoming('cbz-12JN', 'New Zealand', 'India', '2026-11-26T22:00:00.000Z', 'live'), // live Test, started 26 Nov
+  mkUpcoming('cbz-fin', 'Lahore Region Whites', 'Sialkot Region Blue', '2026-12-01T04:30:00.000Z', 'finished'),
+]
+const listed = filterUpcoming(upcomingFixtures, nowDec1)
+check('upcoming: today-PKT fixtures are listed', listed.length === 2, `listed=${listed.length}`)
+check(
+  'upcoming: only today-PKT fixtures listed, earliest first',
+  listed.map((e) => e.id).join(',') === 'cbz-1534,cbz-122S',
+  listed.map((e) => e.id).join(','),
+)
+check('upcoming: Tomorrow fixture is NOT listed', !listed.some((e) => e.id === 'cbz-ban-ire'))
+check('upcoming: Thu 04 Dec fixture is NOT listed', !listed.some((e) => e.id === 'cbz-sa-wi'))
+check('upcoming: Fri 05 Dec fixture is NOT listed', !listed.some((e) => e.id === 'cbz-nzw-indw'))
+check('upcoming: live Test is NOT an upcoming row', isListableUpcoming(upcomingFixtures[7], nowDec1) === false)
+check('upcoming: finished match is NOT an upcoming row', isListableUpcoming(upcomingFixtures[8], nowDec1) === false)
+check('upcoming: null / empty input lists nothing', filterUpcoming(null, nowDec1).length === 0 && filterUpcoming([], nowDec1).length === 0)
 
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed === 0 ? 0 : 1)

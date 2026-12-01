@@ -13,6 +13,7 @@
 
 import { normaliseTeamName, scrapedScoreLines } from './scraped.ts'
 import { crexScoreLines } from './crexScore.ts'
+import { isTodayPkt } from './pktDate.ts'
 import type { ScrapedData, ScrapedScoreSide, ScrapedSelection } from './scraped.ts'
 import type { CricketEvent } from './api.ts'
 
@@ -122,6 +123,45 @@ export function hasFancyRows(item: LiveAllItem | null | undefined): boolean {
  */
 export function passesLiveGate(row: MergedRow): boolean {
   return Boolean(row.crexEvent && row.crexLive)
+}
+
+// ---------- Upcoming listing gate (owner 1 Dec 05:16, reaffirmed 06:06) ----------
+
+/**
+ * The listing gate for the Upcoming section, defined ONCE here so all
+ * three list pages (Home / In-Play / Sports) can never drift apart:
+ * an upcoming row is listed ONLY when its startTime falls on today's
+ * Asia/Karachi calendar date. A live match is always listed (it is
+ * playing today even when a multi-day Test started on an earlier date)
+ * — but live rows are NOT upcoming, so they are excluded here and pass
+ * through passesLiveGate instead.
+ *
+ * The backend applies the same gate in GET /sports/events, so in normal
+ * operation the frontend receives only today-PKT upcoming rows. This
+ * client-side enforcement is the second line of defence: a future
+ * fixture (Tomorrow, Thu 04 Dec, Fri 05 Dec, …) can never slip into
+ * Upcoming even if the backend ever returns one, or a stale cached page
+ * serves old data. The 1 Dec 06:24 sighting of Dec-2/4/5 matches in
+ * Upcoming came from a stale cached first-build bundle (10e5208, whose
+ * Home filtered by status only, no date) — this helper + its regression
+ * test lock the gate in one place so it can never regress per-page.
+ */
+export function isListableUpcoming(
+  event: Pick<CricketEvent, 'status' | 'startTime'> | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!event || event.status !== 'upcoming') return false
+  return isTodayPkt(event.startTime, now)
+}
+
+/** Upcoming rows, today-PKT only, earliest start first. */
+export function filterUpcoming(
+  events: CricketEvent[] | null | undefined,
+  now: Date = new Date(),
+): CricketEvent[] {
+  return (Array.isArray(events) ? events : [])
+    .filter((e) => isListableUpcoming(e, now))
+    .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
 }
 
 /**

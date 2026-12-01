@@ -1,22 +1,34 @@
 // Home — cricket ONLY, today ONLY for upcoming (design-spec §4, F-1/F-3/F-4/F-7).
 //
-// Listing gate (corrected 2026-12-01, owner: "jo chal rahi hai wo chalti
-// rahe"): live rows must be Crex-live — any start date, until the match
-// finishes; upcoming/finished rows must start on today's PKT date. Live
-// matches always count as "today" (they are playing today even when a
-// multi-day Test started on an earlier date). No other sport is ever
-// listed, and no row gets a LIVE dot except from Crex.
+// Design 1 Dec 2026: owner's ChatGPT photo, element by element —
+// hero banner (Sports — Cricket + batsman), LIVE green cards, UPCOMING
+// gradient cards. Listing gate UNCHANGED: live rows must be Crex-live —
+// any start date, until the match finishes; upcoming rows must start on
+// today's PKT date. No other sport is ever listed, and no row gets a
+// LIVE dot except from Crex.
 import { useCallback, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ApiError, fetchEvents, fetchLiveAll } from '../api'
 import type { CricketEvent } from '../api'
 import type { LiveAllItem } from '../multisport'
-import { groupMergedRows, filterUpcoming, mergeLiveRows, passesLiveGate } from '../multisport'
+import { filterUpcoming, mergeLiveRows, passesLiveGate } from '../multisport'
 import { isTodayPkt } from '../pktDate'
 import { useLiveList } from '../hooks/useLiveList'
 import { NoticeBanner, ErrorBox, useAutoRefresh } from '../components/Layout'
 import { MatchListSkeleton } from '../components/loading-skeletons'
-import { LiveMatchRow } from '../components/LiveMatchRow'
 import { MatchRow } from '../components/MatchRow'
+import { HomeLiveCard, HomeUpcomingCard } from '../components/HomeCards'
+
+function CalendarIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 2v4" />
+      <path d="M16 2v4" />
+      <rect width="18" height="18" x="3" y="4" rx="2" />
+      <path d="M3 10h18" />
+    </svg>
+  )
+}
 
 export function Home() {
   const [events, setEvents] = useState<CricketEvent[]>([])
@@ -45,58 +57,90 @@ export function Home() {
 
   const merged = mergeLiveRows(events, liveAll)
   const liveRows = merged.filter(passesLiveGate)
-  const sections = groupMergedRows(liveRows)
   const upcoming = filterUpcoming(events)
   const finished = events.filter((e) => e.status === 'finished' && isTodayPkt(e.startTime))
   const nothingToday = liveRows.length === 0 && upcoming.length === 0 && finished.length === 0
 
   return (
-    <div>
+    <div className="home-page">
       <NoticeBanner />
-      <div className="page-head">
-        <h1>Sahara Cricket Exchange</h1>
-        <p>Live cricket — scores, match odds and fancy markets.</p>
-      </div>
+
+      <section className="hero-banner" aria-label="Cricket exchange">
+        <img
+          className="hero-img"
+          src="/images/hero-batsman.webp"
+          alt=""
+          aria-hidden="true"
+          width={900}
+          height={600}
+          fetchPriority="high"
+        />
+        <div className="hero-shade" aria-hidden="true" />
+        <div className="hero-text">
+          <div className="hero-title">
+            <span className="hero-sports">Sports —</span>
+            <span className="hero-cricket">Cricket</span>
+          </div>
+          <p className="hero-tag">Cricket only. All fixtures, live scores and results come from the match feed.</p>
+        </div>
+      </section>
 
       {error && <ErrorBox message={error} />}
+
       {!loaded && !error && (
         <>
-          <div className="list-section-head live"><span className="live-dot" />Live now</div>
+          <div className="home-section-head">
+            <span className="home-live-dot" aria-hidden="true" />
+            <span className="home-section-title">LIVE</span>
+            <span className="home-section-rule" aria-hidden="true" />
+          </div>
           <MatchListSkeleton rows={3} />
         </>
       )}
 
       {loaded && liveRows.length === 0 && !error && (
-        <div className="empty-state">
-          {nothingToday ? 'No matches today.' : 'No live matches right now.'}
-        </div>
-      )}
-
-      {loaded && sections.length > 0 && (
         <>
-          <div className="list-section-head live">
-            <span className="live-dot" />Live now
-            <span className="count-pill">{liveRows.length}</span>
+          <div className="home-section-head">
+            <span className="home-live-dot" aria-hidden="true" />
+            <span className="home-section-title">LIVE</span>
+            <span className="home-count-pill">0</span>
+            <span className="home-section-rule" aria-hidden="true" />
           </div>
-          {sections.map((section) => (
-            <div key={section.sport}>
-              <div className="sport-section-head">
-                Cricket
-                <span className="count">{section.rows.length}</span>
-              </div>
-              <div className="match-list">
-                {section.rows.map((row) => (
-                  <LiveMatchRow key={row.key} row={row} />
-                ))}
-              </div>
-            </div>
-          ))}
+          <div className="empty-state">
+            {nothingToday ? 'No matches today.' : 'No live matches right now.'}
+          </div>
         </>
       )}
 
-      <div className="list-section-head">
-        Upcoming matches
-        {loaded && upcoming.length > 0 && <span className="count-pill">{upcoming.length}</span>}
+      {loaded && liveRows.length > 0 && (
+        <>
+          <div className="home-section-head">
+            <span className="home-live-dot" aria-hidden="true" />
+            <span className="home-section-title">LIVE</span>
+            <span className="home-count-pill">{liveRows.length}</span>
+            <span className="home-section-rule" aria-hidden="true" />
+          </div>
+          <div className="home-live-list">
+            {liveRows.map((row, i) => (
+              <HomeLiveCard key={row.key} row={row} index={i} />
+            ))}
+          </div>
+        </>
+      )}
+
+      <div className="home-section-head">
+        <span className="home-section-cal" aria-hidden="true">
+          <CalendarIcon />
+        </span>
+        <span className="home-section-title">UPCOMING</span>
+        {loaded && upcoming.length > 0 && <span className="home-count-pill">{upcoming.length}</span>}
+        <Link to="/sports" className="home-view-all">
+          View All
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
+          </svg>
+        </Link>
       </div>
       {loaded && upcoming.length === 0 && !error && (
         <div className="empty-state">No matches today.</div>
@@ -104,9 +148,9 @@ export function Home() {
       {!loaded && !error ? (
         <MatchListSkeleton rows={3} />
       ) : (
-        <div className="match-list">
-          {upcoming.map((e) => (
-            <MatchRow key={e.id} event={e} />
+        <div className="home-upc-list">
+          {upcoming.map((e, i) => (
+            <HomeUpcomingCard key={e.id} event={e} index={i} />
           ))}
         </div>
       )}

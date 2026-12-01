@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { fetchMyOffers, fetchPublicSettings, fetchWallet } from '../api'
+import { fetchMyOffers, fetchPublicSettings } from '../api'
 import type { SiteSettings } from '../api'
 import { useAuth } from '../auth'
 
@@ -53,23 +53,22 @@ export function useAutoRefresh(fn: () => void, ms = 30000) {
   }, [ms])
 }
 
+/**
+ * Top bar — owner design 1 Dec 2026 (ChatGPT design photo): black bar,
+ * EXCHANGE logo (yellow X) + "PLAY • TRADE • WIN", Bets pill (-> /multi),
+ * "Main — Exposure <value>" (value yellow), gear (-> /account).
+ * Exposure = sum of stakes on the user's open offers; 0.00 logged out.
+ * Balance is NOT shown here (it lives on the Account page).
+ */
 function TopBar() {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const [balance, setBalance] = useState<number | null>(null)
   const [exposure, setExposure] = useState<number>(0)
 
   const load = useCallback(async () => {
     if (!user) {
-      setBalance(null)
       setExposure(0)
       return
-    }
-    try {
-      const w = await fetchWallet()
-      setBalance(w.balance)
-    } catch {
-      setBalance(user.balance)
     }
     try {
       const offers = await fetchMyOffers()
@@ -89,25 +88,18 @@ function TopBar() {
 
   return (
     <header className="topbar">
-      <button className="topbar-bets" onClick={() => navigate('/multi')} type="button">
-        <span className="coin" aria-hidden="true">$</span> Bets
+      <button className="topbar-logo" onClick={() => navigate('/')} type="button" aria-label="Exchange home">
+        <span className="topbar-logo-word">E<span className="topbar-logo-x">X</span>CHANGE</span>
+        <span className="topbar-logo-tag">PLAY • TRADE • WIN</span>
       </button>
       <div className="topbar-right">
-        <div className="topbar-balance">
-          <span className="topbar-label">Main</span>
-          <strong>{balance === null ? '—' : balance.toLocaleString('en-US')}</strong>
-          <span className="topbar-unit">credits</span>
-        </div>
+        <button className="topbar-bets" onClick={() => navigate('/multi')} type="button">
+          <span className="coin" aria-hidden="true">$</span> Bets
+        </button>
         <div className="topbar-exposure">
-          <span className="topbar-label">Exposure</span>
+          <span className="topbar-label">Main — Exposure</span>
           <strong>{exposure.toFixed(2)}</strong>
         </div>
-        <button className="icon-btn" onClick={triggerRefresh} type="button" aria-label="Refresh" title="Refresh">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-            <path d="M21 3v6h-6" />
-          </svg>
-        </button>
         <button className="icon-btn" onClick={() => navigate('/account')} type="button" aria-label="Settings" title="Account settings">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="3.2" />

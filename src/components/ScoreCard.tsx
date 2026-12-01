@@ -14,10 +14,13 @@
 // already circular with transparent corners, like the reference. A failed
 // image hides itself (team code only); no key means no flag at all.
 // Rendered from `liveDetail` (backend slice 3, SV3) when present:
-//   batsmen (striker first), bowler, per-ball "Over N" circles (latest
-//   over only, verbatim Crex tokens, never merged with scraper data),
-//   session, overs-left-today. The card re-spaces itself when any element
-//   is absent (§6.8).
+//   batsmen (striker first), bowler, session, overs-left-today.
+//   The live ball display (ADD-ON 4, owner 1 Dec 06:40) lives in the
+//   HEADER beside the flag (.sc-ballzone): the latest over's verbatim
+//   Crex tokens, last ball prominent — relocated from the old bottom
+//   strip, never duplicated. Nothing renders there when Crex has no
+//   ball data for the current over; a stopped/paused statusText shows
+//   verbatim as a pill in the same zone.
 import { useState } from 'react'
 import { flagUrlFor, formatLeagueName } from '../api'
 import type { CricketEvent } from '../api'
@@ -31,6 +34,24 @@ function FlagImg({ flagKey, alt }: { flagKey: string; alt: string }) {
   const url = flagUrlFor(flagKey)
   if (failed || !url) return null
   return <img className="sc-flag" src={url} alt={`${alt} flag`} onError={() => setFailed(true)} />
+}
+
+/** Verbatim Crex ball token -> circle class. W = red, 4/6 = green,
+ * Wd/Nb = amber, anything else = plain. Never a guessed token. */
+function ballClass(tok: string): string {
+  if (tok === 'W') return 'sc-ball sc-ball-w'
+  if (tok === '4' || tok === '6') return 'sc-ball sc-ball-b'
+  if (tok === 'Wd' || tok === 'Nb') return 'sc-ball sc-ball-x'
+  return 'sc-ball'
+}
+
+/** Crex stopped/paused state, verbatim — or null. Only the words the
+ * owner named (stopped / paused) trigger the pill; any other statusText
+ * is not a pause and is not shown here. */
+function stoppedTextOf(statusText: string | null | undefined): string | null {
+  if (!statusText) return null
+  const lower = statusText.toLowerCase()
+  return lower.includes('stopped') || lower.includes('paused') ? statusText : null
 }
 
 export function ScoreCard({ event }: { event: CricketEvent }) {
@@ -73,6 +94,13 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
   // Innings-by-innings breakdown removed (owner order, 1 Dec 2026) —
   // the market page shows only the current live scorecard (score, overs,
   // batsmen, bowler, CRR, target, ball strip).
+  // ADD-ON 4: latest over with real balls, else no ball zone at all.
+  const latestOver =
+    detail && detail.balls.length > 0
+      ? detail.balls[detail.balls.length - 1]
+      : null
+  const latestBalls = latestOver && latestOver.balls.length > 0 ? latestOver : null
+  const stopped = stoppedTextOf(event.statusText)
   return (
     <div className="score-card" role="status">
       <div className="sc-row1">
@@ -91,6 +119,40 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
             {card.overs !== null && <span className="sc-overs">{card.overs}</span>}
           </div>
         </div>
+
+        {/* ADD-ON 4 (owner 1 Dec 06:40): the live ball display, beside
+            the flag in the header's empty space — relocated from the old
+            bottom strip, never duplicated. Verbatim Crex tokens, last
+            ball prominent; a stopped/paused status shows verbatim as a
+            pill. No ball data => this zone renders nothing at all. */}
+        {(latestBalls || stopped) && (
+          <div
+            className="sc-ballzone"
+            aria-label={
+              latestBalls ? `Over ${latestBalls.over} balls` : (stopped ?? undefined)
+            }
+          >
+            <div className="sc-ballzone-label">
+              {latestBalls && <span>Over {latestBalls.over}</span>}
+              {latestBalls && !stopped && latestBalls.score && (
+                <span className="sc-over-score">{latestBalls.score}</span>
+              )}
+              {stopped && <span className="sc-stopped-pill">{stopped}</span>}
+            </div>
+            {latestBalls && (
+              <div className="sc-ballzone-balls">
+                {latestBalls.balls.map((tok, i) => (
+                  <span
+                    key={`${latestBalls.over}-${i}`}
+                    className={`${ballClass(tok)}${i === latestBalls.balls.length - 1 ? ' sc-ball-last' : ''}`}
+                  >
+                    {tok}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {metaItems.length > 0 && (
@@ -126,30 +188,6 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
           )}
         </div>
       )}
-
-      {detail && detail.balls.length > 0 && (() => {
-        // Latest over only (balls[] is chronological). Per-ball circles
-        // from the verbatim Crex tokens — exactly the balls bowled, never
-        // padded to 6. No strip at all when there is no per-ball data.
-        const latest = detail.balls[detail.balls.length - 1]
-        const ballClass = (tok: string) => {
-          if (tok === 'W') return 'sc-ball sc-ball-w'
-          if (tok === '4' || tok === '6') return 'sc-ball sc-ball-b'
-          if (tok === 'Wd' || tok === 'Nb') return 'sc-ball sc-ball-x'
-          return 'sc-ball'
-        }
-        return (
-          <div className="sc-over" aria-label={`Over ${latest.over}`}>
-            <span className="sc-over-label">Over {latest.over}</span>
-            {latest.balls.map((tok, i) => (
-              <span key={`${latest.over}-${i}`} className={ballClass(tok)}>
-                {tok}
-              </span>
-            ))}
-            {latest.score && <span className="sc-over-score">{latest.score}</span>}
-          </div>
-        )
-      })()}
 
     </div>
   )

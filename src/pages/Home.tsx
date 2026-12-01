@@ -53,28 +53,31 @@ export function Home() {
   return (
     <div>
       <NoticeBanner />
-      <h1 className="section-title" style={{ marginTop: 4 }}>Sahara Cricket Exchange</h1>
-      <p className="muted" style={{ margin: '0 2px 12px' }}>
-        Live cricket — scores, match odds and fancy markets.
-      </p>
+      <div className="page-head">
+        <h1>Sahara Cricket Exchange</h1>
+        <p>Live cricket — scores, match odds and fancy markets.</p>
+      </div>
 
       {error && <ErrorBox message={error} />}
       {!loaded && !error && (
         <>
-          <h2 className="section-title">Live now</h2>
+          <div className="list-section-head live"><span className="live-dot" />Live now</div>
           <MatchListSkeleton rows={3} />
         </>
       )}
 
       {loaded && liveRows.length === 0 && !error && (
-        <div className="card muted">
+        <div className="empty-state">
           {nothingToday ? 'No matches today.' : 'No live matches right now.'}
         </div>
       )}
 
       {loaded && sections.length > 0 && (
         <>
-          <h2 className="section-title">Live now</h2>
+          <div className="list-section-head live">
+            <span className="live-dot" />Live now
+            <span className="count-pill">{liveRows.length}</span>
+          </div>
           {sections.map((section) => (
             <div key={section.sport}>
               <div className="sport-section-head">
@@ -91,9 +94,12 @@ export function Home() {
         </>
       )}
 
-      <h2 className="section-title">Upcoming matches</h2>
+      <div className="list-section-head">
+        Upcoming matches
+        {loaded && upcoming.length > 0 && <span className="count-pill">{upcoming.length}</span>}
+      </div>
       {loaded && upcoming.length === 0 && !error && (
-        <div className="card muted">No matches today.</div>
+        <div className="empty-state">No matches today.</div>
       )}
       {!loaded && !error ? (
         <MatchListSkeleton rows={3} />
@@ -107,7 +113,10 @@ export function Home() {
 
       {finished.length > 0 && (
         <>
-          <h2 className="section-title">Results</h2>
+          <div className="list-section-head">
+            Results
+            <span className="count-pill">{finished.length}</span>
+          </div>
           <div className="match-list">
             {finished.slice(0, 5).map((e) => (
               <MatchRow key={e.id} event={e} />

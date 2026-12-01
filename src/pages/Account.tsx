@@ -5,7 +5,6 @@ import type { WalletTx } from '../api'
 import { useAuth } from '../auth'
 import { NoticeBanner, ErrorBox, Loading, useAutoRefresh } from '../components/Layout'
 import { Button } from '../components/ui/button'
-import { Card } from '../components/ui/card'
 
 export function Account() {
   const { user, logout } = useAuth()
@@ -43,12 +42,17 @@ export function Account() {
     return (
       <div>
         <NoticeBanner />
-        <h1 className="section-title" style={{ marginTop: 4 }}>Account</h1>
-        <div className="card">
-          <p className="muted">Log in to see your wallet and transactions.</p>
-          <Button type="button" onClick={() => navigate('/login')}>
-            Log in
-          </Button>
+        <div className="page-head">
+          <h1>Account</h1>
+          <p>Your balance and transactions.</p>
+        </div>
+        <div className="empty-state">
+          Log in to see your wallet and transactions.
+          <div style={{ marginTop: 14 }}>
+            <Button type="button" onClick={() => navigate('/login')}>
+              Log in
+            </Button>
+          </div>
         </div>
       </div>
     )
@@ -57,18 +61,27 @@ export function Account() {
   return (
     <div>
       <NoticeBanner />
-      <h1 className="section-title" style={{ marginTop: 4 }}>Account</h1>
+      <div className="page-head">
+        <h1>Account</h1>
+        <p>Your balance and transactions.</p>
+      </div>
 
-      <Card className="p-3 shadow-none">
-        <div className="muted">{user.name} · {user.email}</div>
-        <div className="muted small">Role: {user.role}</div>
-        <div style={{ marginTop: 10 }}>
-          <span className="muted small">Main balance</span>
-          <div className="wallet-big">
-            {balance === null ? '—' : balance.toLocaleString('en-US')} <span className="unit">credits</span>
+      <div className="account-hero">
+        <div className="who">
+          <span className="avatar-initial" aria-hidden="true">
+            {user.name.trim().charAt(0).toUpperCase() || '?'}
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <div className="who-name">{user.name}</div>
+            <div className="who-email">{user.email}</div>
           </div>
+          <span className="role-pill">{user.role}</span>
         </div>
-        <p className="muted small" style={{ margin: '8px 0 0' }}>
+        <div className="balance-label">Main balance</div>
+        <div className="wallet-big">
+          {balance === null ? '—' : balance.toLocaleString('en-US')} <span className="unit">credits</span>
+        </div>
+        <p className="hero-note">
           Funds can only be added or withdrawn by an admin — ask the admin if your balance needs changing.
         </p>
         {user.role === 'admin' && (
@@ -76,38 +89,35 @@ export function Account() {
             <Link to="/admin" className="link-44">Open admin panel →</Link>
           </p>
         )}
-      </Card>
+      </div>
 
-      <h2 className="section-title">Transactions</h2>
+      <div className="list-section-head">
+        Transactions
+        {txs.length > 0 && <span className="count-pill">{txs.length}</span>}
+      </div>
       {error && <ErrorBox message={error} />}
       {!loaded && <Loading />}
       {loaded && txs.length === 0 && !error && (
-        <div className="card muted">No transactions yet.</div>
+        <div className="empty-state">No transactions yet.</div>
       )}
       {txs.length > 0 && (
-        <div className="table-wrap card">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Type</th>
-                <th>Amount</th>
-                <th>Balance after</th>
-                <th>Note</th>
-                <th>Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {txs.map((t) => (
-                <tr key={t.id}>
-                  <td>{t.type}</td>
-                  <td>{t.amount}</td>
-                  <td>{t.balance_after}</td>
-                  <td>{t.note ?? ''}</td>
-                  <td>{new Date(t.created_at).toLocaleString('en-GB')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="card tx-list">
+          {txs.map((t) => (
+            <div className="tx-row" key={t.id}>
+              <div className="tx-main">
+                <div className="tx-type">{t.type}</div>
+                {t.note ? <div className="tx-note">{t.note}</div> : null}
+                <div className="tx-date">{new Date(t.created_at).toLocaleString('en-GB')}</div>
+              </div>
+              <div className="tx-side">
+                <div className={`tx-amount ${t.amount >= 0 ? 'pos' : 'neg'}`}>
+                  {t.amount >= 0 ? '+' : ''}
+                  {t.amount.toLocaleString('en-US')}
+                </div>
+                <div className="tx-after">Bal {t.balance_after.toLocaleString('en-US')}</div>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

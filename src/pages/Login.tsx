@@ -41,13 +41,17 @@ export function Login() {
   return (
     <div>
       <NoticeBanner />
-      <h1 className="section-title" style={{ marginTop: 4 }}>Log in</h1>
-      <p className="muted" style={{ margin: '0 2px 14px' }}>
-        Log in to place bets. There is no public registration —
-        accounts are created by the admin only.
-      </p>
+      <div className="brand-hero">
+        <div className="wordmark">SAHARA</div>
+        <div className="wordmark-sub">CRICKET EXCHANGE</div>
+        <p className="tagline">
+          Log in to place bets. There is no public registration —
+          accounts are created by the admin only.
+        </p>
+        <div className="rule" aria-hidden="true" />
+      </div>
 
-      <form className="card" onSubmit={submit}>
+      <form className="card login-card" onSubmit={submit}>
         <div className="field">
           <Label htmlFor="login-email">Email</Label>
           <Input

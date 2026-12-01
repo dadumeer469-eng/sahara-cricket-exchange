@@ -5,13 +5,14 @@ import { Skeleton } from './ui/skeleton'
 
 export function MatchRowSkeleton() {
   return (
-    <div className="match-row" aria-hidden="true">
+    <div className="match-row" aria-hidden="true" style={{ minHeight: 76 }}>
       <Skeleton className="size-[9px] shrink-0 rounded-full" />
       <div className="match-main flex flex-col gap-2">
-        <Skeleton className="h-4 w-3/5" />
-        <Skeleton className="h-3 w-2/5" />
+        <Skeleton className="h-[18px] w-3/5 rounded" />
+        <Skeleton className="h-3 w-2/5 rounded" />
+        <Skeleton className="h-[26px] w-24 rounded-full" />
       </div>
-      <Skeleton className="h-3 w-12 shrink-0" />
+      <Skeleton className="h-[26px] w-[64px] shrink-0 rounded-full" />
     </div>
   )
 }
@@ -38,13 +39,14 @@ export function LiveStripSkeleton() {
 export function MarketSkeleton() {
   return (
     <div>
-      <Skeleton className="h-6 w-2/3" />
-      <Skeleton className="mt-2 h-4 w-1/2" />
-      <div className="mt-4 flex items-center gap-2.5">
-        <Skeleton className="h-8 w-28 rounded-full" />
-        <Skeleton className="h-4 w-32" />
+      {/* Score card shape: dark block, flag + score lines. */}
+      <Skeleton className="mt-2 h-[150px] rounded-none" />
+      <div className="mt-3 flex items-center justify-between px-3">
+        <Skeleton className="h-4 w-32 rounded" />
+        <Skeleton className="h-[22px] w-36 rounded-full" />
       </div>
-      <Skeleton className="mt-3 h-[190px] rounded-[10px]" />
+      <Skeleton className="mt-3 h-[52px] rounded-none" />
+      <Skeleton className="mt-px h-[168px] rounded-none" />
       <Skeleton className="mt-4 h-11 rounded-lg" />
       <Skeleton className="mt-4 h-[150px] rounded-[10px]" />
     </div>

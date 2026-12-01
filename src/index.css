@@ -1,4 +1,4 @@
-/* Sahara Cricket Exchange — virtual credits only.
+/* Sahara Cricket Exchange.
    Mobile-first, 390px reference width. Dark navy theme, yellow top bar. */
 
 @import "tailwindcss";
@@ -811,24 +811,9 @@ input, select { font: inherit; }
 .score-card .sc-bat-name { color: #fff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .score-card .sc-bat-fig { color: var(--meta-grey); font-variant-numeric: tabular-nums; flex: none; }
 .score-card .sc-bowler { border-top: 1px solid rgba(255, 255, 255, 0.08); margin-top: 4px; padding-top: 4px; }
-/* Per-ball strip (liveDetail.balls, slice 3) — latest over only, verbatim
- * Crex tokens. Rendered only when per-ball data exists; never a blank
- * white strip. W = red, boundary 4/6 = green, Wd/Nb = amber. */
-.score-card .sc-over {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  padding: 10px 12px; border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-.score-card .sc-over-label { font-size: 14px; font-weight: 700; color: #fff; margin-right: 2px; }
-.score-card .sc-ball {
-  width: 26px; height: 26px; border-radius: 50%; flex: none;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  font-size: 12px; font-weight: 700; color: #fff;
-}
-.score-card .sc-ball-w { background: #d43d3d; border-color: #d43d3d; }
-.score-card .sc-ball-b { background: #1e8e4e; border-color: #1e8e4e; }
-.score-card .sc-ball-x { background: #b07d10; border-color: #b07d10; }
-.score-card .sc-over-score { font-size: 14px; color: var(--meta-grey); font-variant-numeric: tabular-nums; margin-left: 4px; }
+/* (Per-ball strip relocated to the header ball zone, 1 Dec 2026 —
+ * ADD-ON 4: the latest over's tokens now live beside the flag in
+ * .sc-row1; see the ball-zone rules in the redesign block below.) */
 
 /* ---------- Stale banner (§5.4) ---------- */
 .stale-banner {
@@ -1122,3 +1107,390 @@ input, select { font: inherit; }
 .odds-mini-cell.back { background: var(--back); color: var(--back-text); }
 .odds-mini-cell.lay { background: var(--lay); color: var(--lay-text); }
 .odds-mini-cell.suspended { background: #334155; color: #cbd5e1; }
+
+/* ==========================================================================
+   PROFESSIONAL REDESIGN (1 Dec 2026, owner order "full professional
+   banao, us website jaisa") — reference: wbhbhks5x3.xyz screenshots
+   (Match Odds ladder, Fancy rows, Crex score card) + the Exchange.exe
+   design language (yellow top bar, navy chrome, white market canvas).
+   DESIGN ONLY: no rule here changes behaviour, gating or data.
+   Every price/score/token still comes from its own source, verbatim.
+   ========================================================================== */
+
+/* ---------- Page heads + list section heads ---------- */
+.page-head { margin: 2px 2px 12px; }
+.page-head h1 {
+  font-size: 21px; font-weight: 800; line-height: 1.2;
+  margin: 0; color: var(--text); letter-spacing: -0.01em;
+}
+.page-head h1::after {
+  content: ''; display: block; width: 36px; height: 4px;
+  background: var(--yellow); border-radius: 2px; margin-top: 7px;
+}
+.page-head p { margin: 8px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+
+.list-section-head {
+  display: flex; align-items: center; gap: 8px;
+  margin: 18px 2px 8px;
+  font-size: 12.5px; font-weight: 800; letter-spacing: 0.07em;
+  text-transform: uppercase; color: #9db1c7; white-space: nowrap;
+}
+.list-section-head::after {
+  content: ''; flex: 1; height: 1px; background: var(--line); min-width: 12px;
+}
+.list-section-head .count-pill {
+  background: var(--yellow); color: var(--ink);
+  font-size: 11px; font-weight: 800; line-height: 1;
+  border-radius: 999px; padding: 4px 8px; font-variant-numeric: tabular-nums;
+}
+.list-section-head .live-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: none;
+  background: var(--green); box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+}
+
+.empty-state {
+  background: var(--card); border: 1px dashed var(--line);
+  border-radius: 12px; padding: 28px 16px; margin-bottom: 10px;
+  text-align: center; color: var(--muted); font-size: 14px; line-height: 1.5;
+}
+.empty-state::before {
+  content: ''; display: block; width: 36px; height: 4px;
+  background: var(--yellow); border-radius: 2px; margin: 0 auto 12px;
+}
+
+.page-footnote {
+  color: var(--muted); font-size: 12.5px; line-height: 1.55;
+  margin: 14px 2px 0; padding: 0;
+}
+
+/* ---------- Top bar + bottom nav (Exchange.exe chrome) ---------- */
+.topbar {
+  min-height: 56px; padding: 6px 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.topbar-bets {
+  border-radius: 10px; padding: 10px 14px; font-size: 15px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.28);
+}
+.topbar-bets:active { transform: translateY(1px); box-shadow: none; }
+.topbar-balance strong, .topbar-exposure strong { font-variant-numeric: tabular-nums; }
+.topbar-balance strong { font-size: 15px; }
+.topbar-exposure strong { font-size: 14px; }
+
+.bottomnav {
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.4);
+  padding-top: 6px;
+}
+.bottomnav-item { position: relative; font-size: 11.5px; min-height: 54px; }
+.bottomnav-item.active::before {
+  content: ''; position: absolute; top: -6px; left: 50%;
+  transform: translateX(-50%);
+  width: 28px; height: 3px; background: var(--yellow);
+  border-radius: 0 0 3px 3px;
+}
+.bottomnav-item.active { font-weight: 800; }
+
+/* ---------- News ticker (In-Play) ---------- */
+.ticker {
+  background: var(--card); border-radius: 10px; padding: 10px 12px;
+  font-size: 13px; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+}
+.ticker strong {
+  background: var(--yellow); color: var(--ink);
+  padding: 3px 8px; border-radius: 5px;
+  font-size: 11px; letter-spacing: 0.06em;
+}
+
+/* ---------- Match rows (lists) ---------- */
+.match-row {
+  border-radius: 14px; padding: 12px 14px; min-height: 76px;
+  background: linear-gradient(180deg, #11263f 0%, #0e2138 100%);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 6px 16px rgba(0, 0, 0, 0.25);
+}
+.match-row.is-live { border-left: 3px solid var(--live-green, #1e9e5a); }
+.match-teams { font-size: 16px; font-weight: 800; line-height: 1.3; }
+.match-teams a { color: var(--text); }
+.match-meta { font-size: 12.5px; }
+.match-score { color: var(--teal-score); font-weight: 800; font-variant-numeric: tabular-nums; }
+.match-score-line { color: var(--teal-score); font-variant-numeric: tabular-nums; }
+
+.start-chip {
+  display: inline-block; background: var(--navy-700);
+  border: 1px solid var(--line); color: var(--text);
+  font-size: 12.5px; font-weight: 700; line-height: 1;
+  padding: 7px 10px; border-radius: 999px; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.live-pill {
+  display: inline-block; background: var(--live-green, #1e9e5a); color: #fff;
+  font-size: 11px; font-weight: 800; letter-spacing: 0.07em; line-height: 1;
+  padding: 7px 10px; border-radius: 999px; white-space: nowrap;
+}
+.live-badge {
+  background: rgba(30, 158, 90, 0.2); color: #4ade80;
+  padding: 3px 8px; border-radius: 999px;
+}
+
+/* Live-row price chips: bigger, tabular, spec fills. */
+.live-row-odds { margin-top: 10px; }
+.odds-mini { min-height: 38px; border-radius: 8px; }
+.odds-mini-team { font-size: 12px; padding: 8px; }
+.odds-mini-cell {
+  font-size: 14px; min-width: 50px; padding: 8px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Section head used by In-Play / Sports lists. */
+.sport-section-head {
+  font-size: 14px; padding: 10px 12px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+}
+
+/* ---------- Error box / loading ---------- */
+.error-box {
+  border-radius: 10px; border-left: 3px solid #ef4444;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+/* ---------- Market canvas: one continuous white sheet ---------- */
+.market-canvas {
+  background: var(--surface); margin: 0 -10px; padding: 0 0 20px;
+}
+.market-canvas .market-head { padding: 14px 12px 0; margin: 0; }
+.market-canvas .market-head h1 { color: var(--ink); font-size: 20px; font-weight: 800; margin: 0 0 3px; }
+.market-canvas .market-head .meta { color: var(--muted-ink); font-size: 13px; line-height: 1.5; }
+.market-canvas .muted { color: var(--muted-ink); }
+.market-canvas .card {
+  background: var(--surface-alt); border-color: var(--line-light); color: var(--ink);
+}
+.market-note { margin: 8px 12px 0; color: var(--muted-ink); }
+
+/* Live-sync strip: white, part of the sheet under the score card. */
+.live-sync-row {
+  background: var(--surface); margin: 0 -10px; padding: 10px 12px 0;
+}
+.live-sync-badge { font-size: 12px; }
+.live-sync-badge.live { box-shadow: 0 1px 4px rgba(30, 158, 90, 0.35); }
+
+/* Matched row (reference ladder header): verbatim scraper total. */
+.matched-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 12px 12px 2px; background: var(--surface);
+  color: var(--muted-ink); font-size: 13px;
+}
+.matched-row .matched-label {
+  display: inline-flex; align-items: center; gap: 6px; font-weight: 600;
+}
+.matched-row .matched-label svg { flex: none; }
+.matched-row strong {
+  color: var(--ink); font-size: 15px; font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Odds table: Back/Lay header tabs in the spec fills, dark bold text. */
+.market-canvas .odds-table thead th { height: 32px; }
+.market-canvas .odds-table thead th.team-h {
+  font-size: 13px; color: var(--muted-ink); font-weight: 700;
+}
+.market-canvas .odds-table thead th.back-h {
+  background: var(--back); color: var(--back-text);
+}
+.market-canvas .odds-table thead th.lay-h {
+  background: var(--lay); color: var(--lay-text);
+}
+.market-canvas .odds-table tbody td + td {
+  border-left: 1px solid rgba(255, 255, 255, 0.55);
+}
+.market-canvas .odds-cell { transition: filter 0.12s ease, transform 0.05s ease; }
+.market-canvas .odds-cell:not(:disabled):active { transform: scale(0.985); }
+.suspend-label { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); }
+
+/* Bookmaker bar: taller, pin icon slot, cream team column kept. */
+.market-canvas .section-header.bookmaker-bar { height: 48px; }
+.market-canvas .section-header.bookmaker-bar .pin-icon { flex: none; opacity: 0.9; }
+.market-canvas .bookmaker-sub { height: 38px; }
+
+/* Fancy filter strip: reference teal (screenshot 2) — white tabs,
+   active tab a white pill with teal text. */
+.fancy-filter-strip {
+  background: #0d7a75; height: 44px; padding: 0 6px; gap: 2px;
+}
+.fancy-filter-tab { color: #fff; font-weight: 600; }
+.fancy-filter-tab.active { background: #fff; color: #0d7a75; font-weight: 700; }
+.fancy-tabs-head .pin-icon { flex: none; color: var(--muted-ink); }
+
+/* Fancy rows: Min/Max line under the name, tabular prices. */
+.market-canvas .fancy-name .line { font-variant-numeric: tabular-nums; }
+
+/* ---------- Score card polish (§6) ---------- */
+.score-card { box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35); }
+.score-card .sc-row1 { gap: 10px; }
+.score-card .sc-flag { width: 44px; height: 44px; }
+.score-card .sc-teamline { font-size: 19px; }
+.score-card .sc-score { font-size: 31px; }
+.score-card .sc-meta { gap: 12px; }
+.score-card .sc-meta span + span {
+  border-left: 1px solid rgba(255, 255, 255, 0.12); padding-left: 12px;
+}
+.score-card .sc-batsmen { padding: 10px 12px; }
+.score-card .sc-bat-row { line-height: 1.8; }
+
+/* Header ball zone (ADD-ON 4): the latest over's verbatim Crex tokens,
+   relocated from the old bottom strip into the empty space beside the
+   flag. Right-aligned, divider-separated; renders ONLY when Crex has
+   ball data and/or a stopped/paused status — never a placeholder. */
+.score-card .sc-teams { min-width: 0; flex: 1 1 auto; }
+.score-card .sc-ballzone {
+  flex: none; margin-left: auto; padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex; flex-direction: column; align-items: flex-end; gap: 5px;
+  min-width: 0; max-width: 168px;
+}
+.score-card .sc-ballzone-label {
+  display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%;
+  overflow: hidden;
+  font-size: 12px; font-weight: 700; color: var(--meta-grey);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.score-card .sc-ballzone-label .sc-over-score {
+  color: var(--meta-grey); font-weight: 400;
+}
+.score-card .sc-stopped-pill {
+  display: inline-block; max-width: 150px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+  background: #fff3d6; color: #7a5a00;
+  font-size: 11px; font-weight: 800; line-height: 1;
+  padding: 5px 8px; border-radius: 999px;
+}
+.score-card .sc-ballzone-balls {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end;
+  gap: 4px; row-gap: 4px; max-width: 100%;
+}
+.score-card .sc-ballzone .sc-ball {
+  width: 22px; height: 22px; border-radius: 50%; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  font-size: 11px; font-weight: 700; color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.score-card .sc-ballzone .sc-ball-w { background: #d43d3d; border-color: #d43d3d; }
+.score-card .sc-ballzone .sc-ball-b { background: #1e8e4e; border-color: #1e8e4e; }
+.score-card .sc-ballzone .sc-ball-x { background: #b07d10; border-color: #b07d10; }
+/* Last ball: bigger + gold ring — the outcome Crex just reported. */
+.score-card .sc-ballzone .sc-ball-last {
+  width: 28px; height: 28px; font-size: 14px; font-weight: 800;
+  box-shadow: 0 0 0 2px var(--gold-ball);
+}
+
+/* ---------- Bet slip polish (§3.8) ---------- */
+.slip-handle {
+  width: 40px; height: 4px; border-radius: 2px;
+  background: var(--line-light); margin: 0 auto 2px; flex: none;
+}
+.slip-odds-box {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  background: var(--surface-alt); border-radius: 10px;
+  padding: 10px 12px; margin: 10px 0 2px;
+}
+.slip-odds-box .k { font-size: 13px; color: var(--muted-ink); font-weight: 600; }
+.slip-odds-box .v {
+  font-size: 22px; font-weight: 800; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.slip-odds-box.back .v, .slip-odds-box.yes .v { color: #2f6fb2; }
+.slip-odds-box.lay .v, .slip-odds-box.no .v { color: #b0405f; }
+.quick-stake.active {
+  background: var(--navy-800-spec); color: #fff; border-color: var(--navy-800-spec);
+}
+.slip-preview { border-left: 3px solid var(--yellow); }
+.place-btn { box-shadow: 0 4px 14px rgba(247, 201, 72, 0.4); }
+
+/* ---------- Login brand hero ---------- */
+.brand-hero {
+  background: linear-gradient(135deg, #10233c 0%, #0a1626 100%);
+  border: 1px solid var(--line); border-radius: 16px;
+  padding: 24px 20px; margin-bottom: 14px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+}
+.brand-hero .wordmark {
+  font-size: 30px; font-weight: 800; letter-spacing: 0.02em;
+  color: #fff; line-height: 1;
+}
+.brand-hero .wordmark-sub {
+  font-size: 14px; font-weight: 800; letter-spacing: 0.18em;
+  color: var(--yellow); margin-top: 6px;
+}
+.brand-hero .tagline { color: var(--meta-grey); font-size: 13.5px; margin: 10px 0 0; line-height: 1.5; }
+.brand-hero .rule {
+  width: 36px; height: 4px; background: var(--yellow);
+  border-radius: 2px; margin-top: 14px;
+}
+.login-card { padding: 16px; }
+.login-card .field input { min-height: 48px; font-size: 16px; }
+
+/* ---------- Account hero + transaction rows ---------- */
+.account-hero {
+  position: relative; overflow: hidden;
+  background: linear-gradient(135deg, #10233c 0%, #0a1626 100%);
+  border: 1px solid var(--line); border-radius: 16px;
+  padding: 18px; margin-bottom: 12px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+}
+.account-hero::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0;
+  height: 4px; background: var(--yellow);
+}
+.account-hero .who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.avatar-initial {
+  width: 46px; height: 46px; border-radius: 50%; flex: none;
+  background: var(--yellow); color: var(--ink);
+  font-size: 19px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center;
+}
+.account-hero .who-name {
+  font-size: 16px; font-weight: 800; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.account-hero .who-email { font-size: 13px; color: var(--muted); margin-top: 1px; }
+.role-pill {
+  display: inline-block; background: var(--navy-700); border: 1px solid var(--line);
+  color: var(--text); font-size: 11px; font-weight: 700;
+  padding: 3px 8px; border-radius: 999px; margin-left: auto; flex: none;
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+.account-hero .balance-label { font-size: 12.5px; color: var(--muted); margin-top: 16px; }
+.account-hero .wallet-big { font-size: 34px; margin-top: 2px; }
+.account-hero .wallet-big .unit { font-size: 14px; }
+.account-hero .hero-note { font-size: 12.5px; color: var(--muted); margin: 10px 0 0; line-height: 1.5; }
+
+.tx-list { display: flex; flex-direction: column; padding: 2px 0; }
+.tx-row {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+  padding: 12px 2px; border-bottom: 1px solid var(--line);
+}
+.tx-row:last-child { border-bottom: 0; }
+.tx-main { min-width: 0; flex: 1; }
+.tx-type { font-weight: 700; font-size: 14px; text-transform: capitalize; }
+.tx-note { color: var(--muted); font-size: 12.5px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-date { color: var(--muted); font-size: 12px; margin-top: 1px; }
+.tx-side { text-align: right; flex: none; }
+.tx-amount { font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; }
+.tx-amount.pos { color: #4ade80; }
+.tx-amount.neg { color: #ff7a72; }
+.tx-after { color: var(--muted); font-size: 12px; margin-top: 1px; font-variant-numeric: tabular-nums; }
+
+/* ---------- Skeletons match the redesigned shapes ---------- */
+.match-list .match-row[aria-hidden="true"] { box-shadow: none; }
+
+/* Narrow phones (390px): the redesign's roomier top bar must not push
+   the yellow bar over one line — restore the compact spacing here.
+   This block sits last so it wins over the rules above. */
+@media (max-width: 420px) {
+  .topbar { padding: 6px 8px; gap: 6px; }
+  .topbar-bets { padding: 10px; font-size: 14px; }
+  .topbar-right { gap: 5px; }
+  /* Score-card ball zone: give the balls room on the narrowest screens
+     by letting the flag shrink slightly. */
+  .score-card .sc-flag { width: 40px; height: 40px; }
+  .score-card .sc-ballzone { max-width: 158px; }
+}

@@ -139,6 +139,7 @@ export function BetSlipSheet({
   return (
     <Sheet open={slip !== null} onOpenChange={(open) => { if (!open) onClose() }}>
       <SheetContent side="bottom" className="sheet mx-auto">
+        <div className="slip-handle" aria-hidden="true" />
         {slip && (
           <>
             <span className={`slip-side ${slip.side}`}>{sideLabel(slip.side)}</span>
@@ -151,9 +152,17 @@ export function BetSlipSheet({
               <SheetDescription className="slip-sub">
                 {slip.marketName}
                 {' · '}
-                {eventLabel} · Odds {slip.odds}
+                {eventLabel}
               </SheetDescription>
             </SheetHeader>
+
+            {/* Big odds, coloured by side — the price is the slip's headline. */}
+            <div className={`slip-odds-box ${slip.side}`}>
+              <span className="k">
+                {sideLabel(slip.side)} odds · {slip.marketName}
+              </span>
+              <span className="v">{slip.odds}</span>
+            </div>
 
             {slipDone ? (
               <>
@@ -203,7 +212,8 @@ export function BetSlipSheet({
                       <button
                         key={q}
                         type="button"
-                        className="quick-stake"
+                        className={`quick-stake${stake === String(q) ? ' active' : ''}`}
+                        aria-pressed={stake === String(q)}
                         onClick={() => onStakeChange(String(q))}
                       >
                         {q}

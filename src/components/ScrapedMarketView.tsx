@@ -301,8 +301,22 @@ export function ScrapedMarketView({
         </div>
       )}
 
-      {/* ---- Match Odds: the table stands alone (owner's final reference
-           has no "Match Odds" pill / Matched row above it) ---- */}
+      {/* ---- Match Odds: Matched total above the table, exactly as the
+           reference ladder shows it (verbatim scraper string, never
+           reformatted; omitted when the snapshot carries none) ---- */}
+      {sOdds?.matched && (
+        <div className="matched-row">
+          <span className="matched-label">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <rect x="3" y="12" width="4" height="9" rx="1" />
+              <rect x="10" y="7" width="4" height="14" rx="1" />
+              <rect x="17" y="3" width="4" height="18" rx="1" />
+            </svg>
+            Matched
+          </span>
+          <strong>{sOdds.matched}</strong>
+        </div>
+      )}
       {displayOdds.length > 0 ? (
         <table className="odds-table" aria-label="Match Odds">
           <colgroup>
@@ -355,14 +369,20 @@ export function ScrapedMarketView({
       ) : (
         <div className="card muted">No Match Odds prices live for this match right now.</div>
       )}
-      <p className="muted small" style={{ margin: '6px 2px 0' }}>
+      <p className="muted small market-note">
         Live prices from the reference exchange — amounts as shown.
       </p>
 
       {/* ---- Bookmaker Market ---- */}
       <div className="market-section">
         <div className="section-header bookmaker-bar">
-          <span>Bookmaker Market</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <svg className="pin-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" />
+              <circle cx="12" cy="10" r="2.5" />
+            </svg>
+            Bookmaker Market
+          </span>
           <span className="sub">Zero Commission</span>
         </div>
         <div className="bookmaker-sub">
@@ -444,6 +464,10 @@ export function ScrapedMarketView({
       {/* ---- Fancy Bet / Premium Cricket ---- */}
       <div className="market-section">
         <div className="fancy-tabs-head">
+          <svg className="pin-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" />
+            <circle cx="12" cy="10" r="2.5" />
+          </svg>
           <button
             type="button"
             className={`fancy-main-tab fancy-tab${mainTab === 'fancy' ? ' active' : ''}`}

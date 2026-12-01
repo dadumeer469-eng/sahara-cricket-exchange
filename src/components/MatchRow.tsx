@@ -26,7 +26,7 @@ export function MatchRow({ event, pinned, onTogglePin }: MatchRowProps) {
     event.venue ?? '',
   ].filter(Boolean)
   return (
-    <div className="match-row">
+    <div className={`match-row${isLive ? ' is-live' : ''}`}>
       <span className={`dot${isLive ? ' live' : ''}`} aria-label={isLive ? 'Live' : 'Not live'} />
       <div className="match-main">
         <div className="match-teams">
@@ -40,7 +40,13 @@ export function MatchRow({ event, pinned, onTogglePin }: MatchRowProps) {
           {metaParts.join(' · ')}
         </div>
       </div>
-      <div className="match-time">{isLive ? 'LIVE' : formatStartTime(event.startTime)}</div>
+      <div className="match-time">
+        {isLive ? (
+          <span className="live-pill">● LIVE</span>
+        ) : (
+          <span className="start-chip">{formatStartTime(event.startTime)}</span>
+        )}
+      </div>
       {onTogglePin && (
         <button
           type="button"

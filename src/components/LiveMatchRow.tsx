@@ -24,7 +24,7 @@ export function LiveMatchRow({ row, pinned, onTogglePin }: LiveMatchRowProps) {
   const to = marketLinkForRow(row)
 
   return (
-    <div className="match-row live-row">
+    <div className={`match-row live-row${isLive ? ' is-live' : ''}`}>
       {isLive && <span className="dot live" aria-label="Live" />}
       <Link to={to} className="match-main live-row-link" aria-label={`${row.home} vs ${row.away}${isLive ? ', live' : ''} — open market`}>
         <div className="match-teams">
@@ -72,7 +72,9 @@ export function LiveMatchRow({ row, pinned, onTogglePin }: LiveMatchRowProps) {
         ) : null}
       </Link>
       {row.crexEvent && (
-        <div className="match-time">{formatStartTime(row.crexEvent.startTime)}</div>
+        <div className="match-time">
+          <span className="start-chip">{formatStartTime(row.crexEvent.startTime)}</span>
+        </div>
       )}
       {onTogglePin && (
         <button

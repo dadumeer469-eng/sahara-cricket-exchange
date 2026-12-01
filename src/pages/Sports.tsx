@@ -36,17 +36,20 @@ export function Sports() {
   return (
     <div>
       <NoticeBanner />
-      <h1 className="section-title" style={{ marginTop: 4 }}>Sports — Cricket</h1>
-      <p className="muted" style={{ margin: '0 2px 12px' }}>
-        Cricket only. All fixtures, live scores and results come from the match feed.
-      </p>
+      <div className="page-head">
+        <h1>Sports — Cricket</h1>
+        <p>Cricket only. All fixtures, live scores and results come from the match feed.</p>
+      </div>
 
       {error && <ErrorBox message={error} />}
       {!loaded && !error && <MatchListSkeleton rows={4} />}
 
       {live.length > 0 && (
         <>
-          <h2 className="section-title">Live</h2>
+          <div className="list-section-head live">
+            <span className="live-dot" />Live
+            <span className="count-pill">{live.length}</span>
+          </div>
           <div className="match-list">
             {live.map((e) => (
               <MatchRow key={e.id} event={e} />
@@ -55,9 +58,12 @@ export function Sports() {
         </>
       )}
 
-      <h2 className="section-title">Upcoming</h2>
+      <div className="list-section-head">
+        Upcoming
+        {loaded && upcoming.length > 0 && <span className="count-pill">{upcoming.length}</span>}
+      </div>
       {loaded && upcoming.length === 0 && !error && (
-        <div className="card muted">No matches today.</div>
+        <div className="empty-state">No matches today.</div>
       )}
       <div className="match-list">
         {upcoming.map((e) => (
@@ -67,7 +73,10 @@ export function Sports() {
 
       {finished.length > 0 && (
         <>
-          <h2 className="section-title">Finished</h2>
+          <div className="list-section-head">
+            Finished
+            <span className="count-pill">{finished.length}</span>
+          </div>
           <div className="match-list">
             {finished.map((e) => (
               <MatchRow key={e.id} event={e} />

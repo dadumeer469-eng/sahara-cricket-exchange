@@ -75,12 +75,15 @@ export function InPlay() {
         <strong>NEWS</strong> &nbsp;{new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} · {tickerText}
       </div>
 
-      <h1 className="section-title" style={{ marginTop: 4 }}>In-Play</h1>
+      <div className="page-head">
+        <h1>In-Play</h1>
+        <p>Live cricket matches, right now.</p>
+      </div>
       {error && <ErrorBox message={error} />}
       {!loaded && !error && <MatchListSkeleton rows={4} />}
 
       {loaded && liveCount === 0 && !error && (
-        <div className="card muted">No live matches right now. Upcoming fixtures are below.</div>
+        <div className="empty-state">No live matches right now. Upcoming fixtures are below.</div>
       )}
 
       {sections.map((section) => {
@@ -117,7 +120,7 @@ export function InPlay() {
           </div>
         </>
       )}
-      <p className="muted small" style={{ marginTop: 12 }}>
+      <p className="page-footnote">
         Tap a match to open its market. Tap the pin to keep a match at the top of your list.
         Scores come from the live match feed; odds come from the reference exchange while
         the scraper is running.

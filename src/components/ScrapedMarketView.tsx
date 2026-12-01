@@ -40,11 +40,12 @@ export interface SlipRequest {
   side: 'back' | 'lay' | 'no' | 'yes'
   odds: number
   /**
-   * Fancy only: the row's position in the snapshot's `data.fancy` array.
-   * The slip resolves its live price by this index, never by `selection`
-   * (the live scraper names every fancy row "Ball Running", so a name
-   * lookup hits the wrong row). The offer payload still sends `selection`
-   * (the backend validates by name) — see Market.tsx.
+   * Fancy only: the row's position in the FILTERED scrapedFancyRows
+   * array (time/date and malformed rows dropped). The slip resolves its
+   * live price by this index, never by `selection` (the live scraper
+   * names every fancy row "Ball Running", so a name lookup hits the
+   * wrong row). The offer payload still sends `selection` (the backend
+   * validates by name) — see Market.tsx.
    */
   rowIndex?: number
   /** What the slip header shows; for overlay-named rows this is empty and

@@ -6,8 +6,8 @@ import {
   ballClass,
   fancyCategoryForName,
   isFreshSnapshot,
+  isTimeOrDateName,
   matchKeyFor,
-  modelFancyToDisplay,
   normaliseTeamName,
   ordinal,
   pickScrapedSnapshot,
@@ -132,17 +132,44 @@ check('categories: wicket->Match, innings->Innings',
   fancyCategoryForName('Innings Total (ADKR)') === 'Innings' &&
   fancyCategoryForName('20 Over ADKR') === 'Over')
 
-// --- Model fancy conversion (must not crash on missing selections) ---
-const modelOpen = modelFancyToDisplay({
-  name: 'Current Over Runs (Over 15)', status: 'open', line: 6.5,
-  selections: [{ name: 'Under', odds: 2.06 }, { name: 'Over', odds: 1.77 }],
-})
-check('model open row: No 2.06 Yes 1.77 line 6.5 Over', modelOpen.no?.price === 2.06 && modelOpen.yes?.price === 1.77 && modelOpen.line === 6.5 && modelOpen.category === 'Over' && modelOpen.settled === false)
-const modelSettled = modelFancyToDisplay({
-  name: 'Current Over Runs (Over 14)', status: 'settled',
-  result: { winningSelection: 'Over 1.5', actual: 3 },
-})
-check('model settled row without selections: no crash, result text', modelSettled.settled === true && modelSettled.result === 'Over 1.5 (actual 3)' && modelSettled.no === null && modelSettled.yes === null)
+// --- Time/date fancy guard (owner 1 Dec 07:18 — fake fancy must never render) ---
+// Live NZ vs India snapshot carried five rows named only with times
+// ("13:30", "13:40", "18:00", "20:00", "Tomorrow 13:45") — the identical
+// five on four other stopped pages — while the reference site has no such
+// fancy at all. Such rows are lottery/fixture labels, never markets: they
+// are dropped here, so no tab (All included) shows them and no slip can
+// ever be opened from one.
+check('isTimeOrDateName: pure times', isTimeOrDateName('13:30') && isTimeOrDateName('1:30 PM') && isTimeOrDateName('13:30:00'))
+check('isTimeOrDateName: day-word + time', isTimeOrDateName('Tomorrow 13:45') && isTimeOrDateName('Today 09:30') && isTimeOrDateName('Yesterday 18:00'))
+check('isTimeOrDateName: time-first fixture label', isTimeOrDateName('13:30 Karachi Region Blues'))
+check('isTimeOrDateName: dates', isTimeOrDateName('01 Dec') && isTimeOrDateName('Dec 1') && isTimeOrDateName('01/12/2026') && isTimeOrDateName('2026-12-01'))
+check('isTimeOrDateName: real market names kept',
+  !isTimeOrDateName('20 Over ADKR') && !isTimeOrDateName('16.3 Over ADKR') && !isTimeOrDateName('1st Wkt SA Adv')
+  && !isTimeOrDateName('50 Over SA Adv') && !isTimeOrDateName('Fall of Next Wicket') && !isTimeOrDateName('Ball Running'))
+const indiaFancy = {
+  fancy: [
+    { name: '13:30', no: { price: 1.18, amount: '1.19' }, yes: { price: 6.2, amount: '6.6' } },
+    { name: '13:40', no: { price: 1.83, amount: '1.85' }, yes: { price: 2.18, amount: '2.2' } },
+    { name: '18:00', no: { price: 1.13, amount: '1.17' }, yes: { price: 7, amount: '10.5' } },
+    { name: '20:00', no: { price: 2.18, amount: '2.22' }, yes: { price: 1.81, amount: '1.84' } },
+    { name: 'Tomorrow 13:45', no: { price: 2.06, amount: '2.08' }, yes: { price: 1.92, amount: '1.93' } },
+  ],
+}
+check('India stopped-page snapshot: all 5 time rows dropped -> empty fancy', scrapedFancyRows(indiaFancy).length === 0)
+const mixedFancy = {
+  fancy: [
+    { name: '13:30', no: { price: 1.18, amount: '1.19' }, yes: { price: 6.2, amount: '6.6' } },
+    { name: '50 Over SA Adv', no: { price: 318, amount: null }, yes: { price: 322, amount: null }, minMax: 'Min/Max 1.00 / 781.00' },
+    { name: 'Tomorrow 13:45', no: { price: 2.06, amount: '2.08' }, yes: { price: 1.92, amount: '1.93' } },
+    { name: '1st Wkt SA Adv', no: { price: 32, amount: null }, yes: { price: 32, amount: null }, minMax: 'Min/Max 1.00 / 781.00' },
+  ],
+}
+const mixed = scrapedFancyRows(mixedFancy)
+check('mixed snapshot: time rows dropped, real rows kept verbatim',
+  mixed.length === 2 && mixed[0].name === '50 Over SA Adv' && mixed[1].name === '1st Wkt SA Adv'
+  && mixed[0].minMax === 'Min/Max 1.00 / 781.00' && mixed[0].no?.price === 318)
+check('slip index is the filtered position (dropped rows shift nothing)',
+  mixed[0].index === 0 && mixed[1].index === 1)
 
 // --- Missing sections: degrade, never throw ---
 check('empty data: matchOdds null', scrapedMatchOdds({}) === null)

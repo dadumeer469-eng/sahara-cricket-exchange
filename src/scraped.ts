@@ -219,10 +219,14 @@ export function scrapedBookmaker(data: ScrapedData | null | undefined): ScrapedO
 export type FancyCat = 'Popular' | 'Match' | 'Innings' | 'Over' | 'Batsman'
 
 export interface FancyDisplayRow {
-  /** Position of this row in the snapshot's `data.fancy` array (scraper
-   * order). The slip identity is (rowIndex, side) — NEVER the row name
-   * alone: the live scraper names every NZ vs India fancy row literally
-   * "Ball Running", so a name lookup resolves to the wrong row. */
+  /** Position of this row in the RETURNED (filtered) array — the slip
+   * identity is (rowIndex, side), and Market.tsx resolves it as
+   * `scrapedFancyRows(data)[rowIndex]`, so the index MUST be the
+   * filtered position, not the raw snapshot position: rows dropped by
+   * the time/date guard (or as malformed) shift every later row.
+   * NEVER the row name alone: the live scraper names every NZ vs India
+   * fancy row literally "Ball Running", so a name lookup resolves to
+   * the wrong row. */
   index: number
   name: string
   line?: number
@@ -260,7 +264,43 @@ function scrapedSideToDisplay(side: ScrapedOddsSide | null | undefined): FancyDi
   return { price: side.price, amount: side.amount ?? null }
 }
 
-/** Every scraped fancy row, in page order. Settled rows keep their result. */
+/**
+ * True when a scraped fancy "name" is only a time or a date — e.g. "13:30",
+ * "13:30:00", "1:30 PM", "Tomorrow 13:45", "Today 09:30", "01 Dec",
+ * "Dec 1", "01/12/2026". The reference site's lottery / fixtures area
+ * carries time-labelled entries; the scraper (pre-v1.2.8) read them as
+ * fancy rows on stopped/empty market pages — live NZ vs India carried
+ * five rows named only with times ("13:30", "13:40", "18:00", "20:00",
+ * "Tomorrow 13:45"), the IDENTICAL five on four other stopped pages,
+ * while the reference site has no such fancy at all (owner 1 Dec 07:18:
+ * wrong fancy = wrong bets = big loss — this must never happen again).
+ * Such a name is never a market: the row is dropped here, so it is never
+ * rendered, never appears under any tab (All included), and can never be
+ * tapped into a bet slip. Real market names always carry market words
+ * ("20 Over ADKR", "1st Wkt SA Adv", "16.3 Over ADKR") and never start
+ * with a time or a day word — none of them matches this test.
+ */
+export function isTimeOrDateName(name: string): boolean {
+  const n = (name || '').trim().toLowerCase()
+  if (!n) return false
+  // Pure time, with optional seconds / am-pm: "13:30", "13:30:00", "1:30 pm".
+  if (/^\d{1,2}:\d{2}(:\d{2})?(\s*[ap]\.?m\.?)?$/.test(n)) return true
+  // Day word first: "tomorrow 13:45", "today 09:30", "yesterday".
+  if (/^(today|tomorrow|yesterday)\b/.test(n)) return true
+  // Time first: "13:30 Karachi Region Blues" is a fixture label, not a market.
+  if (/^\d{1,2}:\d{2}\b/.test(n)) return true
+  // Dates: "01 dec", "dec 1", "01/12/2026", "2026-12-01".
+  if (/^\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/.test(n)) return true
+  if (/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+\d{1,2}\b/.test(n)) return true
+  if (/^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(n)) return true
+  if (/^\d{4}-\d{2}-\d{2}$/.test(n)) return true
+  return false
+}
+
+/** Every scraped fancy row, in page order. Settled rows keep their result.
+ * Time/date-named rows are DROPPED (isTimeOrDateName) — they are lottery /
+ * fixture labels, never markets. `index` is the position in THIS returned
+ * array (what the slip resolves), not the raw snapshot position. */
 export function scrapedFancyRows(data: ScrapedData | null | undefined): FancyDisplayRow[] {
   const rows = data?.fancy
   if (!Array.isArray(rows)) return []
@@ -268,8 +308,9 @@ export function scrapedFancyRows(data: ScrapedData | null | undefined): FancyDis
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]
     if (!row || typeof row !== 'object' || typeof row.name !== 'string') continue
+    if (isTimeOrDateName(row.name)) continue
     out.push({
-      index: i,
+      index: out.length,
       name: row.name,
       no: scrapedSideToDisplay(row.no),
       yes: scrapedSideToDisplay(row.yes),

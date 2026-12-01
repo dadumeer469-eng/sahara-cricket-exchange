@@ -223,7 +223,8 @@ export function Market() {
       // Resolve the fancy row by ROW INDEX, never by name: the live feed
       // names every row "Ball Running", so a name lookup hits the wrong
       // row (slice-1 bug: tapped 177, slip found 152). The index is the
-      // row's position in the snapshot's `data.fancy` array.
+      // row's position in the FILTERED scrapedFancyRows array (time/date
+      // and malformed rows dropped) — never the raw snapshot position.
       const rows = scrapedFancyRows(sData)
       const row =
         slip.rowIndex !== undefined ? rows[slip.rowIndex] : undefined

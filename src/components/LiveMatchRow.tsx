@@ -2,8 +2,9 @@
 //
 // LIVE honesty: the green dot / "● LIVE" badge render ONLY when the row's
 // Crex event is live. A fresh scraped snapshot alone never earns a dot.
-// Score is Crex-only (scoreForRow); the Back/Lay strip is fresh scraped
-// prices only — otherwise "Live rates not available right now."
+// Score is the REFERENCE SITE's scraped score (scoreForRow — data-source
+// rule, owner 1 Dec 11:25); the Back/Lay strip is fresh scraped prices
+// only — otherwise "Live rates not available right now."
 import { Link } from 'react-router-dom'
 import { formatLeagueName, formatStartTime } from '../api'
 import type { MergedRow } from '../multisport'

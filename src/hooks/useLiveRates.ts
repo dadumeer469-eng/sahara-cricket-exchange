@@ -18,6 +18,13 @@ import type { CricketEvent } from '../api'
 import type { ScrapedSnapshot } from '../scraped'
 
 export interface LiveScoreUpdate {
+  // Wire shape of the backend's WS 'score' message (server/livePush.js).
+  // DATA SOURCE RULE (owner 1 Dec 11:25): the score fields below (score,
+  // innings, crr, target, needsRuns, dayNumber, inningsLabel, overNumber,
+  // statusText) are RECEIVED but deliberately NEVER APPLIED by the market
+  // or list pages — scores come from the reference-site snapshot, never
+  // Crex. Only status/live (the live-status check) and liveDetail (whose
+  // batsmen/bowler names are the one Crex-sourced block left) are merged.
   eventId: string
   status: 'live' | 'finished'
   score?: CricketEvent['score']

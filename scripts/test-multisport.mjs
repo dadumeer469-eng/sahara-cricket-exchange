@@ -19,7 +19,6 @@ import {
   oddsForRow,
   passesLiveGate,
   scoreForRow,
-  scoreFromCrex,
   scoreFromScraped,
   wicketsRemaining,
 } from '../src/multisport.ts'
@@ -189,15 +188,6 @@ check('wickets remaining: 0/0 -> 10 left', wicketsRemaining(0) === 10)
 check('wickets remaining: all out 10 -> 0 left', wicketsRemaining(10) === 0)
 check('wickets remaining: unknown -> null (never invented)', wicketsRemaining(null) === null)
 
-const crexScore = scoreFromCrex(crexNzInd)
-check('Crex score lines exist', !!crexScore && crexScore.lines.length === 2)
-check(
-  'Crex line shows fallen AND remaining + overs',
-  !!crexScore && crexScore.lines[0] === 'NZ 112/5 (16.0 ov) · 5 wkts left',
-  crexScore?.lines[0],
-)
-check('Crex status text kept', !!crexScore && crexScore.statusText === crexNzInd.statusText)
-
 const scrapedScore = scoreFromScraped(scrapedNzInd.data, 'cricket')
 check('scraped score line matches reference shape', !!scrapedScore && scrapedScore.lines[0] === 'NZ 112/5 (16.0/20 ov) · 5 wkts left', scrapedScore?.lines[0])
 check('scraped all-out line shows no remaining', (() => {
@@ -223,12 +213,17 @@ check(
 
 const nzRow = merged.find((r) => r.home === 'New Zealand')
 const nzScore = nzRow ? scoreForRow(nzRow) : null
-check('merged row score is Crex-only (scraped score never drives score UI)', !!nzScore && nzScore.lines[0] === 'NZ 112/5 (16.0 ov) · 5 wkts left', nzScore?.lines[0])
+// DATA SOURCE RULE (owner 1 Dec 11:25): the row score is the REFERENCE
+// SITE's scraped score — never Crex. Same lines scoreFromScraped gives.
+check('merged row score is the scraped score (reference site, not Crex)', !!nzScore && nzScore.lines[0] === 'NZ 112/5 (16.0/20 ov) · 5 wkts left', nzScore?.lines[0])
+check('merged row score carries the scraped status sentence', !!nzScore && nzScore.statusText === 'New Zealand are 112 for 5, from 16.0 overs', nzScore?.statusText)
+check('non-live row with a fresh snapshot: no score (0/0 pre-start never shows as live)', !!nzRow && scoreForRow({ ...nzRow, crexLive: false }) === null)
 check('merged row has fresh odds', !!nzRow && (oddsForRow(nzRow)?.length ?? 0) === 2)
 check('merged row passes the listing gate (Crex-live)', !!nzRow && passesLiveGate(nzRow))
 
 const crexOnlyRow = mergeLiveRows([crexNzInd], [])[0]
 check('Crex-live row passes WITHOUT a scraped snapshot (scraper down)', !!crexOnlyRow && passesLiveGate(crexOnlyRow))
+check('Crex-only row (no snapshot): no score — Crex never drives score UI', !!crexOnlyRow && scoreForRow(crexOnlyRow) === null)
 
 const staleRow = mergeLiveRows([], [staleCricket])[0]
 check('stale snapshot: no live odds', oddsForRow(staleRow) === null)

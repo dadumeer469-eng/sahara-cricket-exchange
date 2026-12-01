@@ -13,6 +13,8 @@ import {
   ordinal,
   pickScrapedSnapshot,
   scrapedBookmaker,
+  scrapedBattingSide,
+  scrapedCurrentRunRate,
   scrapedFancyRows,
   scrapedMatchOdds,
   scrapedScoreLines,
@@ -136,6 +138,53 @@ check(
 const score = scrapedScoreLines(sampleData)
 check('score innings lines', eq(score?.innings, ['ADKR 112/5 (16.0/20 ov)', 'MIE 0/0 (0.0/20 ov)']))
 check('score statusText kept', score?.statusText === 'Abu Dhabi Knight Riders are 112 for 5, from 16.0 overs')
+
+// --- Batting side + CRR (data-source rule, owner 1 Dec 11:25) ---
+// The batting side is identified ONLY from the reference site's status
+// sentence — never from Crex, never guessed. CRR is pure arithmetic on
+// the scraped batting side's runs/overs.
+const batting = scrapedBattingSide(sampleData)
+check('batting side is ADKR from the status sentence', batting?.batting.team === 'Abu Dhabi Knight Riders')
+check('batting other side is MI Emirates', batting?.other?.team === 'MI Emirates')
+check('CRR 112 runs / 16.0 ov = 7.00', scrapedCurrentRunRate(sampleData) === 7)
+check('CRR 112 runs / 16.3 ov = 6.79', scrapedCurrentRunRate({
+  score: {
+    home: { team: 'Abu Dhabi Knight Riders', short: 'ADKR', runs: 112, wickets: 5, overs: '16.3', oversTotal: 20 },
+    away: { team: 'MI Emirates', short: 'MIE', runs: 0, wickets: 0, overs: '0.0', oversTotal: 20 },
+    statusText: 'Abu Dhabi Knight Riders are 112 for 5, from 16.3 overs',
+  },
+}) === 6.79)
+check('away side can bat: MI Emirates identified', (() => {
+  const found = scrapedBattingSide({
+    score: {
+      home: { team: 'Abu Dhabi Knight Riders', short: 'ADKR', runs: 150, wickets: 7, overs: '20.0', oversTotal: 20 },
+      away: { team: 'MI Emirates', short: 'MIE', runs: 45, wickets: 2, overs: '5.2', oversTotal: 20 },
+      statusText: 'MI Emirates are 45 for 2, from 5.2 overs',
+    },
+  })
+  return found?.batting.team === 'MI Emirates' && found?.other?.team === 'Abu Dhabi Knight Riders'
+})())
+check('CRR away chase 45 / 5.2 ov = 8.44', scrapedCurrentRunRate({
+  score: {
+    home: { team: 'Abu Dhabi Knight Riders', short: 'ADKR', runs: 150, wickets: 7, overs: '20.0', oversTotal: 20 },
+    away: { team: 'MI Emirates', short: 'MIE', runs: 45, wickets: 2, overs: '5.2', oversTotal: 20 },
+    statusText: 'MI Emirates are 45 for 2, from 5.2 overs',
+  },
+}) === 8.44)
+check('no status sentence -> batting null, CRR null',
+  scrapedBattingSide({ score: { home: sampleData.score.home, away: sampleData.score.away, statusText: null } }) === null
+  && scrapedCurrentRunRate({ score: { home: sampleData.score.home, away: sampleData.score.away, statusText: null } }) === null)
+check('sentence naming an unknown team -> batting null (never guessed)', scrapedBattingSide({
+  score: { home: sampleData.score.home, away: sampleData.score.away, statusText: 'Some Other Team are 10 for 0, from 1.0 overs' },
+}) === null)
+check('0 overs bowled -> CRR null (no division by zero)', scrapedCurrentRunRate({
+  score: {
+    home: { team: 'Abu Dhabi Knight Riders', short: 'ADKR', runs: 0, wickets: 0, overs: '0.0', oversTotal: 20 },
+    away: { team: 'MI Emirates', short: 'MIE', runs: 0, wickets: 0, overs: '0.0', oversTotal: 20 },
+    statusText: 'Abu Dhabi Knight Riders are 0 for 0, from 0.0 overs',
+  },
+}) === null)
+check('empty data -> batting null, CRR null', scrapedBattingSide({}) === null && scrapedCurrentRunRate({}) === null)
 
 // --- Match Odds ---
 const odds = scrapedMatchOdds(sampleData)

@@ -80,8 +80,13 @@ export function useLiveList(
     })
   }, [snapshots, setLiveAll])
 
-  // Merge pushed WS score updates into the Crex events (score, wickets,
-  // balls, batsmen, CRR, target) — score fields only, never odds.
+  // Merge pushed WS score updates into the Crex events — STATUS +
+  // BATSMEN/BOWLER ONLY (data-source rule, owner 1 Dec 11:25). The
+  // update's Crex score fields (score, innings, crr, target, ...) are
+  // deliberately NOT merged: list scores come from the reference-site
+  // snapshot via scoreForRow, never Crex. liveDetail is merged because
+  // it carries the batsmen/bowler names; its balls/session fields are
+  // never rendered.
   useEffect(() => {
     if (!setEvents || Object.keys(scores).length === 0) return
     setEvents((prev) => {
@@ -96,16 +101,7 @@ export function useLiveList(
         const merged: CricketEvent = {
           ...cur,
           status: upd.status,
-          ...(upd.score !== undefined ? { score: upd.score } : {}),
-          ...(upd.statusText !== undefined ? { statusText: upd.statusText ?? undefined } : {}),
-          ...(upd.innings !== undefined ? { innings: upd.innings } : {}),
           ...(upd.liveDetail !== undefined ? { liveDetail: upd.liveDetail } : {}),
-          ...(upd.crr !== undefined ? { crr: upd.crr } : {}),
-          ...(upd.target !== undefined ? { target: upd.target } : {}),
-          ...(upd.needsRuns !== undefined ? { needsRuns: upd.needsRuns } : {}),
-          ...(upd.dayNumber !== undefined ? { dayNumber: upd.dayNumber } : {}),
-          ...(upd.inningsLabel !== undefined ? { inningsLabel: upd.inningsLabel } : {}),
-          ...(upd.overNumber !== undefined ? { overNumber: upd.overNumber } : {}),
         }
         next = next.map((e, j) => (j === idx ? merged : e))
       }

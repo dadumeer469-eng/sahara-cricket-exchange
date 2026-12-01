@@ -5,14 +5,15 @@
 // which matches are live across sports; Crex (/sports/events) stays the
 // source for cricket events. A match present in both shows ONCE.
 //
-// Score rule (never invent): a score line is shown only when a real source
-// has one — (a) a FRESH scraped snapshot (ageSec <= 60), else (b) the Crex
-// score for cricket. Wickets remaining = 10 - wickets fallen, cricket only,
-// and only while wickets < 10 (an all-out innings has no wickets left to
-// show). No-score rows render with NO score line at all.
+// Score rule — DATA SOURCE RULE (owner 1 Dec 11:25, supersedes the old
+// "(a) scraped, else (b) Crex" fallback): a score line is shown ONLY
+// from a FRESH scraped snapshot (ageSec <= 60) of a Crex-live row.
+// Crex NEVER drives score UI anymore — no Crex score fallback, ever.
+// Wickets remaining = 10 - wickets fallen, cricket only, and only while
+// wickets < 10 (an all-out innings has no wickets left to show).
+// No-score rows render with NO score line at all.
 
-import { normaliseTeamName, scrapedScoreLines } from './scraped.ts'
-import { crexScoreLines } from './crexScore.ts'
+import { normaliseTeamName, scrapedScoreLines, scrapedSideLine as formatScrapedSide } from './scraped.ts'
 import { isTodayPkt } from './pktDate.ts'
 import type { ScrapedData, ScrapedScoreSide, ScrapedSelection } from './scraped.ts'
 import type { CricketEvent } from './api.ts'
@@ -187,10 +188,11 @@ export function filterFinishedToday(
  * is live — regardless of start date, and regardless of whether a fresh
  * scraped snapshot exists — AND the event is F/B/P-qualified (owner
  * 1 Dec 08:07–08:10: only F+B / F+B+P matches list). Listing is NOT the
- * rates gate: scores come from Crex only (scoreForRow), odds only from a
- * fresh snapshot (oddsForRow), the market page shows the no-rates banner
- * when the scraper is down, and bet placement stays fail-closed on the
- * backend. Scraped-only rows (no Crex event) never pass.
+ * rates gate: scores come from the fresh scraped snapshot only
+ * (scoreForRow), odds only from a fresh snapshot (oddsForRow), the market
+ * page shows the no-rates banner when the scraper is down, and bet
+ * placement stays fail-closed on the backend. Scraped-only rows (no Crex
+ * event) never pass.
  */
 export function passesLiveGate(row: MergedRow): boolean {
   return Boolean(row.crexEvent && row.crexLive && isFbpQualified(row.crexEvent))
@@ -329,18 +331,15 @@ export function wicketsRemaining(wickets: number | null | undefined): number | n
   return Math.max(0, 10 - wickets)
 }
 
-function scrapedSideLine(side: ScrapedScoreSide | null | undefined, sport: LiveSport): string | null {
-  if (!side || typeof side !== 'object' || typeof side.runs !== 'number') return null
-  const label = (side.short || side.team || '').trim()
-  const wkts = typeof side.wickets === 'number' ? `/${side.wickets}` : ''
-  const overs =
-    side.overs !== undefined && side.overs !== null && side.overs !== ''
-      ? ` (${side.overs}${typeof side.oversTotal === 'number' ? `/${side.oversTotal}` : ''} ov)`
-      : ''
-  let line = `${label} ${side.runs}${wkts}${overs}`.trim()
+/** One scraped score side as a row line, with wickets-remaining appended
+ * (cricket only, while any are left). Delegates the base format to
+ * scraped.ts so both modules render a side identically. */
+function scrapedSideLine(row: ScrapedScoreSide | null | undefined, sport: LiveSport): string | null {
+  const line = formatScrapedSide(row)
+  if (!line) return null
   // Cricket only: wickets fallen AND wickets remaining, while any are left.
-  if (sport === 'cricket' && typeof side.wickets === 'number' && side.wickets < 10) {
-    line += ` · ${10 - side.wickets} wkts left`
+  if (sport === 'cricket' && typeof row?.wickets === 'number' && row.wickets < 10) {
+    return `${line} · ${10 - row.wickets} wkts left`
   }
   return line
 }
@@ -362,21 +361,19 @@ export function scoreFromScraped(data: ScrapedData | null | undefined, sport: Li
   return { lines, statusText: parsed.statusText }
 }
 
-/** Score from a Crex cricket event (object / innings array / plain string). */
-export function scoreFromCrex(event: CricketEvent | null | undefined): ScoreDisplay | null {
-  if (!event) return null
-  const lines = crexScoreLines(event)
-  if (lines.length === 0) return null
-  return { lines, statusText: event.statusText ?? null }
-}
-
 /**
- * The score for a merged row. CREX ONLY (F-9 / split rule): the scraped
- * snapshot's score never drives score UI. Null when Crex has no score —
- * the row then renders with NO score line (never an invented score).
+ * The score for a merged row — REFERENCE SITE ONLY (data-source rule,
+ * owner 1 Dec 11:25): the fresh scraped snapshot's score, and only while
+ * the row's Crex event is live. A fresh snapshot for an upcoming row may
+ * carry 0/0 pre-start scores — never show those as a live score. Null
+ * when there is no fresh snapshot, the row is not live, or the snapshot
+ * carries no score — the row then renders with NO score line (never an
+ * invented score, never a Crex score fallback).
  */
 export function scoreForRow(row: MergedRow): ScoreDisplay | null {
-  return scoreFromCrex(row.crexEvent)
+  if (!row.crexLive) return null
+  if (!row.liveItem || !isFreshLiveItem(row.liveItem)) return null
+  return scoreFromScraped(row.liveItem.data, 'cricket')
 }
 
 // ---------- Odds on a row ----------

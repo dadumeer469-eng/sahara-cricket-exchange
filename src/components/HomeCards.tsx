@@ -2,12 +2,13 @@
 //
 // LIVE CARD: green glowing gradient card. Flags top corners, team badges
 // (short code / initials + full name) at the sides, innings lines in the
-// centre — ALL innings from LIVE Crex data, never hardcoded (owner rule
-// 2, 06:48: the home live card KEEPS the innings lines; only the MARKET
-// page ScoreCard "All innings" section stays removed — untouched here).
-//   innings[] (backend slice 3, chronological) wins; crexScoreLines()
-//   is the fallback. "N wkts left" = 10 - wickets of the CURRENT (last)
-//   innings, only while live, not declared, wickets < 10.
+// centre — the REFERENCE SITE's scraped score, fresh snapshot only
+// (data-source rule, owner 1 Dec 11:25; Crex never drives score UI).
+// Owner rule 2, 06:48: the home live card KEEPS the innings lines; only
+// the MARKET page ScoreCard "All innings" section stays removed.
+// "N wkts left" = 10 - wickets of the CURRENT innings, only while live
+// and wickets < 10. No fresh snapshot => the "Live — open market for the
+// score" empty state, never a Crex score fallback.
 // UPCOMING CARD: gradient card (blue / purple alternating), team badge
 // left, title + series + format/venue, "Today 09:30" pill (real PKT
 // start time via formatStartTime) and a Notify bell that toggles locally
@@ -21,12 +22,11 @@ import type { MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { flagUrlFor, formatLeagueName, formatStartTime } from '../api'
 import type { CricketEvent } from '../api'
-import { crexScoreLines } from '../crexScore'
 import { isFreshSnapshot, scrapedMatchOdds } from '../scraped'
 import type { ScrapedSnapshot } from '../scraped'
 import { OddsStrip } from './OddsStrip'
 import type { MergedRow } from '../multisport'
-import { marketLinkForRow } from '../multisport'
+import { isFreshLiveItem, marketLinkForRow, scoreFromScraped } from '../multisport'
 
 // ---------- shared bits ----------
 
@@ -102,45 +102,23 @@ interface InningsLine {
   wktsLeft: number | null
 }
 
-function inningsLines(event: CricketEvent): InningsLine[] {
-  const isLive = event.live || event.status === 'live'
-  // Path 1: backend innings[] (slice 3, chronological). Rendered GROUPED
-  // by team — home team's innings first, then away's — exactly as the
-  // design photo shows (NZ 356/10, NZ 307/5, IND 246/10, IND 150/1),
-  // and exactly as crexScoreLines() already orders them. "N wkts left"
-  // attaches to the chronologically LAST innings (the current one),
-  // wherever it lands in the grouped order.
-  if (event.innings && event.innings.length > 0) {
-    const shortToFull = new Map<string, string>()
-    if (event.homeShort) shortToFull.set(event.homeShort, event.home)
-    if (event.awayShort) shortToFull.set(event.awayShort, event.away)
-    const current = event.innings[event.innings.length - 1]
-    const isHomeInn = (inn: (typeof event.innings)[number]) =>
-      (event.homeShort !== undefined && inn.teamShort === event.homeShort) || inn.team === event.home
-    const isAwayInn = (inn: (typeof event.innings)[number]) =>
-      (event.awayShort !== undefined && inn.teamShort === event.awayShort) || inn.team === event.away
-    const homeInns = event.innings.filter(isHomeInn)
-    const awayInns = event.innings.filter(isAwayInn)
-    const other = event.innings.filter((inn) => !isHomeInn(inn) && !isAwayInn(inn))
-    return [...homeInns, ...awayInns, ...other].map((inn) => {
-      const full = shortToFull.get(inn.teamShort) ?? inn.team
-      const wkts = typeof inn.wickets === 'number' ? `/${inn.wickets}` : ''
-      const overs =
-        inn.overs !== undefined && inn.overs !== null && inn.overs !== ''
-          ? ` (${inn.overs} ov)`
-          : ''
-      // Photo shows no "dec" marker — plain score lines only.
-      const wktsLeft =
-        inn === current && isLive && !inn.isDeclared && typeof inn.wickets === 'number' && inn.wickets < 10
-          ? 10 - inn.wickets
-          : null
-      return { text: `${full} ${inn.runs}${wkts}${overs}`.trim(), wktsLeft }
-    })
-  }
-  // Path 2: derive the same lines from the Crex score object. The
-  // " · N wkts left" suffix crexScoreLines appends to the current
-  // innings is split out so it can render in yellow.
-  return crexScoreLines(event).map((line) => {
+/**
+ * Innings lines for the home live card — REFERENCE SITE ONLY (data-source
+ * rule, owner 1 Dec 11:25): the fresh scraped snapshot's score, and only
+ * while the row's Crex event is live. A fresh snapshot for an upcoming row
+ * may carry 0/0 pre-start scores — never shown as a live score. No fresh
+ * snapshot (or not live) => NO lines (the card renders its "Live — open
+ * market for the score" empty state). Never a Crex score fallback.
+ * The " · N wkts left" suffix scoreFromScraped appends to the current
+ * innings is split out so it can render in yellow.
+ */
+function inningsLines(row: MergedRow): InningsLine[] {
+  if (!row.crexLive) return []
+  const item = row.liveItem
+  if (!item || !isFreshLiveItem(item)) return []
+  const parsed = scoreFromScraped(item.data, 'cricket')
+  if (!parsed) return []
+  return parsed.lines.map((line) => {
     const m = line.match(/^(.*) · (\d+) wkts left$/)
     return m ? { text: m[1], wktsLeft: Number(m[2]) } : { text: line, wktsLeft: null }
   })
@@ -161,7 +139,7 @@ function codeFor(event: CricketEvent, teamName: string): string | null {
 export function HomeLiveCard({ row, index = 0 }: { row: MergedRow; index?: number }) {
   const event = row.crexEvent
   if (!event) return null
-  const lines = inningsLines(event)
+  const lines = inningsLines(row)
   const series = (row.league ?? event.league ?? '').trim()
   const format = (event.matchFormat ?? '').trim()
   const venue = (row.venue ?? event.venue ?? '').trim()

@@ -1,11 +1,21 @@
 // Market page (design-spec §3, §5, §6, §7).
 //
-// Data split (§0.1), enforced here:
-//   - Score / status / fixtures: CREX ONLY, via <ScoreCard/> above.
-//   - ALL rates: SCRAPER ONLY, via <ScrapedMarketView/>. No-rate = no-show:
-//     when no fresh snapshot exists the market tables are NOT rendered at
-//     all (never an all-dash table — bug 1); only the stale banner shows.
-//     No model price is ever rendered or bet upon.
+// Data split — DATA SOURCE RULE (owner 1 Dec 11:25, supersedes the old
+// "Crex = scores" split): EVERYTHING match-data comes from the REFERENCE
+// SITE via the owner's PC scraper (fresh snapshot only, ageSec <= 60):
+// score, ball-by-ball, win %, Match Odds, Bookmaker, Fancy — rendered by
+// <ScoreCard/> (score + ball strip) and <ScrapedMarketView/> (win-% bar,
+// ball chips, all rates). Crex is ONLY the live-status check + fixtures/
+// listing; the LIVE badge stays Crex-live only. No-rate = no-show: when
+// no fresh snapshot exists the score section is blank AND the market
+// tables are NOT rendered at all (never an all-dash table — bug 1); only
+// the stale banner shows. No model price is ever rendered or bet upon.
+//   - The ONE Crex-sourced exception: batsmen + bowler names (the
+//     reference page does not render them; the scraper does not extract
+//     them). They arrive via event.liveDetail and are the only Crex
+//     fields the market page reads — the WS 'score' merge below applies
+//     status/live/liveDetail ONLY and deliberately drops every Crex
+//     score field (score, innings, crr, target, ...).
 //   - P/L: the user's OWN backend positions (GET /exchange/positions,
 //     stopgap aggregation while the endpoint is undeployed).
 // Live push (WebSocket) still applies snapshots in ~1s; a 1s staleness
@@ -77,22 +87,19 @@ export function Market() {
   // effect below would re-apply the same update forever.
   const lastScoreUpdatedAt = useRef<string>('')
 
-  // Merge a WS score update onto a fetched event (ScoreCard fields only;
-  // markets/odds are untouched — they come from the scraper snapshots).
+  // Merge a WS score update onto a fetched event — STATUS + BATSMEN/
+  // BOWLER ONLY (data-source rule, owner 1 Dec 11:25). The update's Crex
+  // score fields (score, innings, crr, target, needsRuns, dayNumber,
+  // inningsLabel, overNumber, statusText) are DELIBERATELY NOT merged:
+  // scores come from the reference-site snapshot, never Crex. liveDetail
+  // is merged because it carries the batsmen/bowler names — the one
+  // Crex-sourced block left — while its balls/session fields are never
+  // rendered anymore (ScoreCard reads batsmen/bowler only).
   const applyScoreUpdate = useCallback((ev: CricketEvent, u: LiveScoreUpdate): CricketEvent => ({
     ...ev,
     status: u.status,
     live: u.status === 'live',
-    score: u.score ?? ev.score,
-    statusText: u.statusText ?? ev.statusText,
-    innings: u.innings ?? ev.innings,
     liveDetail: u.liveDetail ?? ev.liveDetail,
-    crr: u.crr ?? ev.crr,
-    target: u.target ?? ev.target,
-    needsRuns: u.needsRuns ?? ev.needsRuns,
-    dayNumber: u.dayNumber ?? ev.dayNumber,
-    inningsLabel: u.inningsLabel ?? ev.inningsLabel,
-    overNumber: u.overNumber ?? ev.overNumber,
   }), [])
   // Staleness clock: server ageSec at apply time + client elapsed time.
   // (The server clock runs behind the client clock, so ageSec must NOT be
@@ -211,13 +218,15 @@ export function Market() {
   }, [liveSnapshots, event, applySnapshot])
 
   // Apply pushed live-score updates (WS 'score') for this event as soon
-  // as they arrive — a new ball/run/wicket the Crex poll just saw. The
-  // ScoreCard re-renders from the merged event state in ~1 s; the 30s
-  // poll stays as the fallback, and load() merges the stored update on
-  // top of any fetch that started before it (newest-wins). The update is
-  // recorded even while the event is still loading, so the later fetch
-  // merges it; the updatedAt guard stops the effect re-applying the same
-  // update after its own setEvent creates a new event object.
+  // as they arrive — a status flip or new batsmen/bowler names from the
+  // Crex poll. Score fields are NOT applied (see applyScoreUpdate: the
+  // ScoreCard renders the reference-site snapshot, never Crex scores).
+  // The 30s poll stays as the fallback, and load() merges the stored
+  // update on top of any fetch that started before it (newest-wins). The
+  // update is recorded even while the event is still loading, so the
+  // later fetch merges it; the updatedAt guard stops the effect
+  // re-applying the same update after its own setEvent creates a new
+  // event object.
   useEffect(() => {
     if (!eventId) return
     const update = liveScores[eventId]
@@ -442,7 +451,7 @@ export function Market() {
         </div>
       )}
 
-      <ScoreCard event={event} />
+      <ScoreCard event={event} snapshot={scraped} />
 
       {isLive && (
         <div className="live-sync-row">
@@ -453,7 +462,7 @@ export function Market() {
       {!liveRatesAvailable && (
         <div className="stale-banner" role="status">
           {lastSnap
-            ? 'Live rates paused — betting unavailable. Showing score only.'
+            ? 'Live rates paused — betting unavailable.'
             : 'Live rates not available for this match yet.'}
         </div>
       )}

@@ -177,23 +177,94 @@ export interface ScrapedScoreLines {
   statusText: string | null
 }
 
+/** One score side formatted exactly as the reference header shows it:
+ * "ADKR 112/5 (16.0/20 ov)". Null when the side carries no score. */
+export function scrapedSideLine(side: ScrapedScoreSide | null | undefined): string | null {
+  if (!side || typeof side !== 'object' || typeof side.runs !== 'number') return null
+  const label = side.short || side.team || ''
+  const wkts = typeof side.wickets === 'number' ? `/${side.wickets}` : ''
+  const overs =
+    side.overs !== undefined && side.overs !== null && side.overs !== ''
+      ? ` (${side.overs}${typeof side.oversTotal === 'number' ? `/${side.oversTotal}` : ''} ov)`
+      : ''
+  return `${label} ${side.runs}${wkts}${overs}`.trim()
+}
+
 /** "ADKR 112/5 (16.0/20 ov)" lines + the status sentence, or null when unparsable. */
 export function scrapedScoreLines(data: ScrapedData | null | undefined): ScrapedScoreLines | null {
   const score = data?.score
   if (!score || typeof score !== 'object') return null
   const innings: string[] = []
   for (const side of [score.home, score.away]) {
-    if (!side || typeof side !== 'object' || typeof side.runs !== 'number') continue
-    const label = side.short || side.team || ''
-    const wkts = typeof side.wickets === 'number' ? `/${side.wickets}` : ''
-    const overs =
-      side.overs !== undefined && side.overs !== null && side.overs !== ''
-        ? ` (${side.overs}${typeof side.oversTotal === 'number' ? `/${side.oversTotal}` : ''} ov)`
-        : ''
-    innings.push(`${label} ${side.runs}${wkts}${overs}`.trim())
+    const line = scrapedSideLine(side)
+    if (line) innings.push(line)
   }
   if (innings.length === 0) return null
   return { innings, statusText: score.statusText ?? null }
+}
+
+export interface ScrapedBattingSide {
+  batting: ScrapedScoreSide
+  other: ScrapedScoreSide | null
+}
+
+/**
+ * The batting side from a scraped snapshot, or null when it cannot be
+ * identified — never guessed.
+ *
+ * DATA SOURCE RULE (owner 1 Dec 11:25): scores come from the reference
+ * site, never Crex. The reference page names the batting team in its
+ * status sentence ("Abu Dhabi Knight Riders are 112 for 5, from 16.0
+ * overs") — the scraper parses that sentence with the same pattern and
+ * ships it as score.statusText, so the batting side is identified by
+ * matching the sentence's team name (normalised) against the two score
+ * sides. No sentence, or no name match, means null: the card then shows
+ * both innings lines with no batting emphasis and no CRR.
+ */
+export function scrapedBattingSide(data: ScrapedData | null | undefined): ScrapedBattingSide | null {
+  const score = data?.score
+  if (!score || typeof score !== 'object') return null
+  const sentence = typeof score.statusText === 'string' ? score.statusText : ''
+  const m = /^(.+?)\s+are\s+(\d+)\s+for\s+(\d+),?\s+from\s+([\d.]+)\s+overs/i.exec(sentence.trim())
+  if (!m) return null
+  const battingName = normaliseTeamName(m[1])
+  if (!battingName) return null
+  const sides = [score.home, score.away].filter(
+    (s): s is ScrapedScoreSide => !!s && typeof s === 'object' && typeof s.runs === 'number',
+  )
+  const batting = sides.find((s) => normaliseTeamName(s.team) === battingName) ?? null
+  if (!batting) return null
+  const other = sides.find((s) => s !== batting) ?? null
+  return { batting, other }
+}
+
+/** Decimal overs: cricket "16.3" means 16 overs + 3 balls = 16.5 overs. */
+function decimalOvers(overs: string | number | null | undefined): number | null {
+  if (overs === null || overs === undefined || overs === '') return null
+  const n = typeof overs === 'number' ? overs : Number(overs)
+  if (!Number.isFinite(n) || n < 0) return null
+  const whole = Math.floor(n)
+  const balls = Math.round((n - whole) * 10)
+  if (balls < 0 || balls > 5) return null
+  return whole + balls / 6
+}
+
+/**
+ * Current run rate from the scraped batting side's runs/overs — pure
+ * arithmetic on reference-site data (same rule as above). Null when the
+ * batting side is unknown or no balls have been bowled yet.
+ */
+export function scrapedCurrentRunRate(data: ScrapedData | null | undefined): number | null {
+  const found = scrapedBattingSide(data)
+  if (!found) return null
+  // runs is typed number | null; the batting-side finder only returns
+  // sides with numeric runs, but narrow here so tsc sees it too.
+  const runs = found.batting.runs
+  if (typeof runs !== 'number') return null
+  const decOvers = decimalOvers(found.batting.overs)
+  if (decOvers === null || decOvers <= 0) return null
+  const crr = runs / decOvers
+  return Number.isFinite(crr) ? Math.round(crr * 100) / 100 : null
 }
 
 export interface ScrapedOdds {

@@ -58,7 +58,7 @@ export function Sports() {
           </div>
           <div className="match-list">
             {live.map((e) => (
-              <MatchRow key={e.id} event={e} />
+              <MatchRow key={e.id} event={e} snapshot={pickScrapedSnapshot(snaps, e.home, e.away)} />
             ))}
           </div>
         </>

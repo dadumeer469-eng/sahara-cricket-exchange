@@ -1,33 +1,40 @@
-// Crex live score card (design-spec §6, SEM-TO-SEM with the owner's Crex
-// screenshot) — CREX DATA ONLY. Every element renders only when Crex
-// provides it; missing elements are omitted, never guessed.
-//
-// Deliberately ABSENT (Crex provides none of these — gap-analysis §14.2,
-// api-contracts.md slice 3):
-//   - gold "Ball" label (no Crex field carries that meaning)
-//   - full-scorecard link (Crex provides no full card)
-// Flag (1 Dec 2026, owner order "flag lagao jaise crex me hai"): the
-// batting side's Crex team f_key (card.battingFlagKey, live top-matches
-// data) builds the image from Crex's own CDN pattern
-// (cricketvectors.akamaized.net/Teams/<f_key>.png — verified live: "O"
-// -> 200 real India flag, "R" -> 200 real NZ flag). The images are
-// already circular with transparent corners, like the reference. A failed
-// image hides itself (team code only); no key means no flag at all.
-// Rendered from `liveDetail` (backend slice 3, SV3) when present:
-//   batsmen (striker first), bowler, session, overs-left-today.
-//   The live ball display (ADD-ON 4, owner 1 Dec 06:40) lives in the
-//   HEADER beside the flag (.sc-ballzone): the latest over's verbatim
-//   Crex tokens, last ball prominent — relocated from the old bottom
-//   strip, never duplicated. Nothing renders there when Crex has no
-//   ball data for the current over; a stopped/paused statusText shows
-//   verbatim as a pill in the same zone.
+// Score card — DATA SOURCE RULE (owner 1 Dec 11:25, voice call — this
+// SUPERSEDES the old "Crex = scores" split of design-spec §0.1/§6):
+// score, overs, CRR and the ball-by-ball strip come from the REFERENCE
+// SITE via the owner's PC Puppeteer scraper — fresh snapshot only
+// (ageSec <= 60). Crex is ONLY the live-status check + fixtures/listing.
+//   - score/overs: scrapedScoreLines() on the fresh snapshot.
+//   - batting side: scrapedBattingSide() — the reference page names the
+//     batting team in its own status sentence; unknown => no batting
+//     emphasis, no CRR, never guessed.
+//   - CRR: scrapedCurrentRunRate() — pure arithmetic on scraped runs/overs.
+//   - ball zone: the scraped ballByBall latest over (highest over number).
+//   - batsmen + bowler: the ONLY Crex-sourced fields. The reference page
+//     does not render those names and the scraper does not extract them,
+//     so they keep arriving via event.liveDetail (backend slice 3, SV3).
+//   - DROPPED (were Crex, no reference-site equivalent, never guessed):
+//     Day / Session / Overs-Left-Today, target / needs-text, innings
+//     label ("2nd Inn"), the stopped/paused pill. Win % already renders
+//     from the snapshot in <ScrapedMarketView/> below this card.
+// No fresh snapshot (or not live) => NO score at all (no-rate = no-show):
+// teams + start time + venue only — never a Crex score fallback.
+// The flag is team identity from the fixture's Crex team f_key (same as
+// before) — not score data. A failed image hides itself (team code only).
 import { useState } from 'react'
 import { flagUrlFor, formatLeagueName } from '../api'
 import type { CricketEvent } from '../api'
-import { crexScoreCard } from '../crexScore'
+import {
+  isFreshSnapshot,
+  normaliseTeamName,
+  scrapedBattingSide,
+  scrapedCurrentRunRate,
+  scrapedScoreLines,
+  scrapedSideLine,
+} from '../scraped'
+import type { ScrapedSnapshot } from '../scraped'
 import { pktTimeString } from '../pktDate'
 
-/** Team flag from the live Crex f_key. Hides itself on any load failure —
+/** Team flag from the fixture's Crex f_key. Hides itself on any load failure —
  * the card then shows the team code only, exactly as before. */
 function FlagImg({ flagKey, alt }: { flagKey: string; alt: string }) {
   const [failed, setFailed] = useState(false)
@@ -36,31 +43,51 @@ function FlagImg({ flagKey, alt }: { flagKey: string; alt: string }) {
   return <img className="sc-flag" src={url} alt={`${alt} flag`} onError={() => setFailed(true)} />
 }
 
-/** Verbatim Crex ball token -> circle class. W = red, 4/6 = green,
- * Wd/Nb = amber, anything else = plain. Never a guessed token. */
+/** Scraped ball token -> circle class. W = red, 4/6 = green, Wd/Nb = amber,
+ * anything else = plain. Tokens arrive uppercased from the scraper
+ * ("WD", "NB"), so the match is case-insensitive; the token itself is
+ * shown verbatim, exactly as the reference page shows it. */
 function ballClass(tok: string): string {
-  if (tok === 'W') return 'sc-ball sc-ball-w'
-  if (tok === '4' || tok === '6') return 'sc-ball sc-ball-b'
-  if (tok === 'Wd' || tok === 'Nb') return 'sc-ball sc-ball-x'
+  const t = (tok || '').trim().toLowerCase()
+  if (t === 'w') return 'sc-ball sc-ball-w'
+  if (t === '4' || t === '6') return 'sc-ball sc-ball-b'
+  if (t === 'wd' || t === 'nb') return 'sc-ball sc-ball-x'
   return 'sc-ball'
 }
 
-/** Crex stopped/paused state, verbatim — or null. Only the words the
- * owner named (stopped / paused) trigger the pill; any other statusText
- * is not a pause and is not shown here. */
-function stoppedTextOf(statusText: string | null | undefined): string | null {
-  if (!statusText) return null
-  const lower = statusText.toLowerCase()
-  return lower.includes('stopped') || lower.includes('paused') ? statusText : null
-}
+export function ScoreCard({
+  event,
+  snapshot,
+}: {
+  event: CricketEvent
+  /** Fresh scraped snapshot for this event (pickScrapedSnapshot result),
+   * or null. The card itself re-checks freshness — a stale snapshot
+   * never renders a score. */
+  snapshot?: ScrapedSnapshot | null
+}) {
+  // Crex-live ONLY (owner 1 Dec 06:05): a fresh snapshot for an upcoming
+  // match may carry 0/0 pre-start scores — never show those as a live score.
+  const isLive = !event.synthetic && (event.live || event.status === 'live')
+  const snapData = snapshot && isFreshSnapshot(snapshot) ? snapshot.data : null
+  const batting = snapData && isLive ? scrapedBattingSide(snapData) : null
+  const lines = snapData && isLive ? scrapedScoreLines(snapData) : null
+  const crr = snapData && isLive ? scrapedCurrentRunRate(snapData) : null
+  // Batsmen + bowler ONLY — the one Crex-sourced block left (see header).
+  // liveDetail.balls / session / oversLeftToday are deliberately NOT read.
+  const detail = event.liveDetail ?? null
 
-export function ScoreCard({ event }: { event: CricketEvent }) {
-  const card = crexScoreCard(event)
-
-  // Not started (or no Crex innings data yet): teams + start time + venue
-  // only — no score, no overs, no meta (§6.6).
-  if (!card || card.runs === null) {
+  // No scraped score: teams + start time + venue only — no score, no
+  // overs, no meta (§6.6). A live match with no fresh snapshot says so
+  // plainly instead of showing a start time as if it had not started.
+  if (!batting && !lines) {
     const start = pktTimeString(event.startTime)
+    const subline = isLive
+      ? 'Live — score not available yet'
+      : event.status === 'finished'
+        ? 'Finished'
+        : start
+          ? `Today, ${start} PKT`
+          : ''
     return (
       <div className="score-card" role="status">
         <div className="sc-row1">
@@ -69,7 +96,7 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
               {event.home} vs {event.away}
             </div>
             <div className="sc-subline">
-              {start ? `Today, ${start} PKT` : ''}
+              {subline}
               {event.venue ? ` · ${event.venue}` : ''}
             </div>
             {event.league && <div className="sc-subline">{formatLeagueName(event.league)}</div>}
@@ -79,91 +106,94 @@ export function ScoreCard({ event }: { event: CricketEvent }) {
     )
   }
 
-  const teamLabel = card.battingCode ?? card.battingName ?? ''
-  const detail = card.liveDetail
-  const metaItems: string[] = []
-  if (card.crr !== null) metaItems.push(`CRR: ${card.crr.toFixed(2)}`)
-  if (card.dayNumber !== null) metaItems.push(`Day ${card.dayNumber}`)
-  // Session and Overs Left Today are live Crex detail (slice 3, Test only)
-  // — rendered only when the backend ships them, never derived locally.
-  if (detail?.session !== null && detail?.session !== undefined) {
-    metaItems.push(`Session ${detail.session}`)
-  }
-  if (detail?.oversLeftToday) metaItems.push(`Overs Left Today: ${detail.oversLeftToday}`)
+  const battingSide = batting?.batting ?? null
+  const otherSide = batting?.other ?? null
+  // Flag for the batting side, matched by normalised team name (the
+  // reference site and Crex spell teams differently: "Warriors" vs
+  // "Warriorz", "W" vs "Women"). No match => no flag, team code only.
+  const flagKey = battingSide
+    ? normaliseTeamName(battingSide.team) === normaliseTeamName(event.home)
+      ? (event.homeFlagKey ?? null)
+      : normaliseTeamName(battingSide.team) === normaliseTeamName(event.away)
+        ? (event.awayFlagKey ?? null)
+        : null
+    : null
+  const teamLabel = battingSide ? (battingSide.short || battingSide.team || '') : ''
+  const allOut = battingSide !== null && battingSide.wickets === 10
+  const otherLine = otherSide ? scrapedSideLine(otherSide) : null
 
-  // Innings-by-innings breakdown removed (owner order, 1 Dec 2026) —
-  // the market page shows only the current live scorecard (score, overs,
-  // batsmen, bowler, CRR, target, ball strip).
-  // ADD-ON 4: latest over with real balls, else no ball zone at all.
+  // Latest over = the highest over number in the scraped ball-by-ball
+  // (the page lists the current over first; max-over is robust to order).
+  // Live-gated like the score: a pre-start snapshot never carries balls,
+  // but the gate keeps the rule total.
+  const ballOvers = snapData && isLive ? (snapData.ballByBall ?? []) : []
   const latestOver =
-    detail && detail.balls.length > 0
-      ? detail.balls[detail.balls.length - 1]
+    ballOvers.length > 0
+      ? ballOvers.reduce((best, ov) => (ov.over > best.over ? ov : best), ballOvers[0])
       : null
   const latestBalls = latestOver && latestOver.balls.length > 0 ? latestOver : null
-  const stopped = stoppedTextOf(event.statusText)
+
   return (
     <div className="score-card" role="status">
       <div className="sc-row1">
         <div className="sc-teams">
-          <div className="sc-teamline">
-            {card.battingFlagKey && <FlagImg flagKey={card.battingFlagKey} alt={teamLabel} />}
-            <span className="sc-code">{teamLabel}</span>
-            {card.inningsLabel && <span className="sc-innings">{card.inningsLabel}</span>}
-          </div>
-          <div className="sc-scoreline">
-            <span className="sc-score">
-              {card.runs}
-              {card.wickets !== null ? `-${card.wickets}` : ''}
-            </span>
-            {card.allOut && <span className="sc-allout">all out</span>}
-            {card.overs !== null && <span className="sc-overs">{card.overs}</span>}
-          </div>
+          {battingSide ? (
+            <>
+              <div className="sc-teamline">
+                {flagKey && <FlagImg flagKey={flagKey} alt={teamLabel} />}
+                <span className="sc-code">{teamLabel}</span>
+              </div>
+              <div className="sc-scoreline">
+                <span className="sc-score">
+                  {battingSide.runs}
+                  {battingSide.wickets !== null ? `-${battingSide.wickets}` : ''}
+                </span>
+                {allOut && <span className="sc-allout">all out</span>}
+                {battingSide.overs !== null && battingSide.overs !== '' && (
+                  <span className="sc-overs">{battingSide.overs}</span>
+                )}
+              </div>
+              {otherLine && <div className="sc-subline">{otherLine}</div>}
+            </>
+          ) : (
+            // Batting side unknown (no status sentence to name it) — show
+            // both scraped innings lines plainly, no emphasis, no CRR.
+            lines?.innings.map((line) => (
+              <div className="sc-teamline" key={line}>
+                {line}
+              </div>
+            ))
+          )}
         </div>
 
-        {/* ADD-ON 4 (owner 1 Dec 06:40): the live ball display, beside
-            the flag in the header's empty space — relocated from the old
-            bottom strip, never duplicated. Verbatim Crex tokens, last
-            ball prominent; a stopped/paused status shows verbatim as a
-            pill. No ball data => this zone renders nothing at all. */}
-        {(latestBalls || stopped) && (
-          <div
-            className="sc-ballzone"
-            aria-label={
-              latestBalls ? `Over ${latestBalls.over} balls` : (stopped ?? undefined)
-            }
-          >
+        {/* Live ball display, beside the flag in the header's empty space
+            (owner 1 Dec 06:40) — now from the SCRAPED ball-by-ball, not
+            Crex: the latest over's verbatim reference-site tokens, last
+            ball prominent. No ball data => this zone renders nothing. */}
+        {latestBalls && (
+          <div className="sc-ballzone" aria-label={`Over ${latestBalls.over} balls`}>
             <div className="sc-ballzone-label">
-              {latestBalls && <span>Over {latestBalls.over}</span>}
-              {latestBalls && !stopped && latestBalls.score && (
-                <span className="sc-over-score">{latestBalls.score}</span>
-              )}
-              {stopped && <span className="sc-stopped-pill">{stopped}</span>}
+              <span>Over {latestBalls.over}</span>
             </div>
-            {latestBalls && (
-              <div className="sc-ballzone-balls">
-                {latestBalls.balls.map((tok, i) => (
-                  <span
-                    key={`${latestBalls.over}-${i}`}
-                    className={`${ballClass(tok)}${i === latestBalls.balls.length - 1 ? ' sc-ball-last' : ''}`}
-                  >
-                    {tok}
-                  </span>
-                ))}
-              </div>
-            )}
+            <div className="sc-ballzone-balls">
+              {latestBalls.balls.map((tok, i) => (
+                <span
+                  key={`${latestBalls.over}-${i}`}
+                  className={`${ballClass(tok)}${i === latestBalls.balls.length - 1 ? ' sc-ball-last' : ''}`}
+                >
+                  {tok}
+                </span>
+              ))}
+            </div>
           </div>
         )}
       </div>
 
-      {metaItems.length > 0 && (
+      {crr !== null && (
         <div className="sc-meta">
-          {metaItems.map((m) => (
-            <span key={m}>{m}</span>
-          ))}
+          <span>CRR: {crr.toFixed(2)}</span>
         </div>
       )}
-
-      {card.needsText && <div className="sc-needs">{card.needsText}</div>}
 
       {detail && detail.batsmen.length > 0 && (
         <div className="sc-batsmen">

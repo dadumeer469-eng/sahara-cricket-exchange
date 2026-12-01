@@ -1,8 +1,7 @@
 import { Link } from 'react-router-dom'
 import { formatLeagueName, formatStartTime } from '../api'
 import type { CricketEvent } from '../api'
-import { crexScoreLines } from '../crexScore'
-import { isFreshSnapshot, scrapedMatchOdds } from '../scraped'
+import { isFreshSnapshot, scrapedMatchOdds, scrapedScoreLines } from '../scraped'
 import type { ScrapedSnapshot } from '../scraped'
 import { OddsStrip } from './OddsStrip'
 
@@ -25,8 +24,15 @@ export function MatchRow({ event, pinned, onTogglePin, snapshot }: MatchRowProps
   // Crex-live ONLY (owner 1 Dec 06:05): a synthetic/scraped-only event
   // must never show a live dot or the LIVE label.
   const isLive = !event.synthetic && (event.live || event.status === 'live')
-  // Crex score only — formatScore cannot read the Crex object shape.
-  const scoreLines = crexScoreLines(event)
+  // DATA SOURCE RULE (owner 1 Dec 11:25): the score line is the REFERENCE
+  // SITE's scraped score — fresh snapshot + live only. A fresh snapshot
+  // for an upcoming row may carry 0/0 pre-start scores — never show those
+  // as a live score. No fresh snapshot (or not live) => NO score line,
+  // never a Crex score fallback.
+  const scoreLines =
+    isLive && snapshot && isFreshSnapshot(snapshot)
+      ? (scrapedScoreLines(snapshot.data)?.innings ?? [])
+      : []
   const score = scoreLines.join('  •  ')
   // Fresh scraped Match Odds for this row — live or upcoming alike
   // (owner 1 Dec ~10:18). The isFreshSnapshot check is belt-and-braces:

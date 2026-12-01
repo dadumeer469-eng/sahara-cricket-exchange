@@ -14,6 +14,23 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null)
 
+/**
+ * The backend never sends `name` — it sends `displayName` / `username`.
+ * Without this, `user.name` is undefined at runtime and any page doing
+ * `user.name.trim()` (Account) crashes to a blank screen. Normalise once,
+ * here, so every page sees a safe `name`.
+ */
+function normalizeUser(u: User): User {
+  const raw = u as unknown as Record<string, unknown>
+  const display =
+    (typeof raw.displayName === 'string' && raw.displayName.trim()) ||
+    (typeof raw.username === 'string' && raw.username.trim()) ||
+    (typeof raw.firstname === 'string' && raw.firstname.trim()) ||
+    u.email ||
+    'User'
+  return { ...u, name: display }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [token, setToken] = useState<string | null>(() => {
@@ -39,7 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     try {
       const { user: me } = await fetchMe()
-      setUser(me)
+      setUser(normalizeUser(me))
     } catch {
       try {
         localStorage.removeItem('sahara_token')
@@ -68,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       /* ignore */
     }
     setToken(accessToken)
-    setUser(u)
+    setUser(normalizeUser(u))
   }, [])
 
   const logout = useCallback(() => {

@@ -174,6 +174,10 @@ export interface User {
   id: string
   email: string
   name: string
+  displayName?: string
+  username?: string
+  firstname?: string
+  lastname?: string
   balance: number
   role: string
   blocked: boolean

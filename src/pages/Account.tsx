@@ -69,7 +69,7 @@ export function Account() {
       <div className="account-hero">
         <div className="who">
           <span className="avatar-initial" aria-hidden="true">
-            {user.name.trim().charAt(0).toUpperCase() || '?'}
+            {(user.name || '?').trim().charAt(0).toUpperCase() || '?'}
           </span>
           <div style={{ minWidth: 0 }}>
             <div className="who-name">{user.name}</div>
